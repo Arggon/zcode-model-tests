@@ -31,7 +31,15 @@ El script `site/scripts/sync-artifacts.mjs` escanea automáticamente las carpeta
 
 ## Biblioteca de prompts
 
-[`prompts/`](prompts/README.md) contiene 21 prompts fijos (adaptados de [`RezAIT00/agent-demos`](https://github.com/RezAIT00/agent-demos)) ya formateados para el modo **ZCode Plugins**: brief creativo intacto + bloque `ZCode plugins` + carpeta de entrega `<nombre>-zcode/` + contrato de auto-ingesta (`PROMPT.md` y `benchmark.json`). Se pegan tal cual en una sesión de ZCode; el resultado se deposita en `ZAI/<Modelo>-ZCODE/<nombre>-zcode/` y el sitio lo descubre sin tocar código. El índice, los activos de entrada necesarios y el detalle de cada adaptación están en [`prompts/README.md`](prompts/README.md).
+[`prompts/`](prompts/README.md) contiene 21 prompts fijos, creados por [RezAIT00](https://github.com/RezAIT00) en [`agent-demos`](https://github.com/RezAIT00/agent-demos) y adaptados aquí (ver [Créditos e inspiración](#créditos-e-inspiración)), ya formateados para el modo **ZCode Plugins**: brief creativo intacto + bloque `ZCode plugins` + carpeta de entrega `<nombre>-zcode/` + contrato de auto-ingesta (`PROMPT.md` y `benchmark.json`). Se pegan tal cual en una sesión de ZCode; el resultado se deposita en `ZAI/<Modelo>-ZCODE/<nombre>-zcode/` y el sitio lo descubre sin tocar código. El índice, los activos de entrada necesarios y el detalle de cada adaptación están en [`prompts/README.md`](prompts/README.md).
+
+---
+
+## Créditos e inspiración
+
+Los prompts de [`prompts/`](prompts/README.md) son obra de **[RezAIT00](https://github.com/RezAIT00)**, publicados en [`RezAIT00/agent-demos`](https://github.com/RezAIT00/agent-demos): prompts fijos que todo modelo recibe palabra por palabra, para comparar los resultados lado a lado. Ese trabajo es la inspiración de esta biblioteca y del benchmark **EXP-01**, cuyo brief procede del mismo repositorio.
+
+Los briefs creativos se reproducen sin cambios y siguen siendo de su autoría; este laboratorio aporta únicamente la adaptación al modo **ZCode Plugins** y la comparativa **Base vs. ZCode Plugins**. El detalle de cada adaptación está en [`prompts/README.md`](prompts/README.md).
 
 ---
 

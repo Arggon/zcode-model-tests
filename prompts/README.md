@@ -8,7 +8,7 @@ Prompts fijos listos para pegar en una sesión de ZCode con **plugins oficiales 
 4. **`## ZCode Model Lab auto-ingestion`**: contrato de `PROMPT.md` + `benchmark.json` con el esquema predefinido del benchmark.
 5. **Verificación reforzada** y formato de la respuesta final.
 
-Fuente de los briefs: [`RezAIT00/agent-demos`](https://github.com/RezAIT00/agent-demos/tree/main/prompts) (ver [Fuente y licencia](#fuente-y-licencia)).
+**Créditos:** los prompts originales son obra de **[RezAIT00](https://github.com/RezAIT00)**, publicados en [`RezAIT00/agent-demos`](https://github.com/RezAIT00/agent-demos/tree/main/prompts). Este laboratorio se inspira en su trabajo y aporta únicamente la adaptación a la metodología GLM-x-ZCODE (ver [Fuente y licencia](#fuente-y-licencia)).
 
 ## Índice
 
@@ -105,6 +105,7 @@ Dos mensajes que el autor envió a mitad de la ejecución de `galaxy-space-shoot
 
 ## Fuente y licencia
 
+- **Autor de los prompts originales:** [`RezAIT00`](https://github.com/RezAIT00), dueño de [`agent-demos`](https://github.com/RezAIT00/agent-demos). Los briefs son suyos y se reproducen aquí como inspiración y base de esta biblioteca.
 - **Prompt de origen:** [`RezAIT00/agent-demos/prompts/<nombre>/prompt.md`](https://github.com/RezAIT00/agent-demos/tree/main/prompts) en el commit [`217dcf14b9dc`](https://github.com/RezAIT00/agent-demos/commit/217dcf14b9dc) (1 de diciembre de 2026). Ese repositorio no declara licencia: los briefs se reproducen aquí como prompts fijos con atribución, que es el uso que su autor documenta («Every model gets the same prompt, word for word»).
 - **Tamaño de la adaptación:** en 17 de los 20 prompts derivados solo se modifican entre 4 y 12 líneas del original (sobre briefs de 49 a 200 líneas), siempre de entrega, verificación o respuesta final; todo lo demás son adiciones puras y el resto del texto es idéntico byte a byte al fuente. De los otros tres, `anime-impact-scene` no modifica ninguna línea (solo añade el contrato de entrega a un brief de una línea), `voice-noise-music-video` cambia las 2 líneas de rutas y `galaxy-space-shooter-swarm` es el único reescrito.
 - **Derechos sobre los resultados:** varios benchmarks producen material con implicaciones de terceros (un anuncio con su audio original, una versión de una canción popular, nombres de parques temáticos y de Manhattan). Antes de publicar una entrega en el sitio, revisa lo que el propio prompt pide conservar (sin logos, sin personajes, trabajo privado).
