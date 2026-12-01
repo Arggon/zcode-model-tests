@@ -1,0 +1,434 @@
+/* ============================================================
+   Blue Hour Editorial Glass UI — New York Voxel Diorama
+   Variables en :root para tema, acentos, tipografía y espaciado
+   ============================================================ */
+:root {
+  --bg-page: #070d1c;
+  --surface: rgba(10, 18, 36, 0.78);
+  --surface-strong: rgba(11, 20, 40, 0.90);
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --border: rgba(205, 224, 255, 0.14);
+  --border-active: rgba(244, 173, 102, 0.62);
+  --ink: #eef4ff;
+  --ink-muted: #9eb3d1;
+  --ink-dim: #6e83a4;
+  --accent: #f4ad66;
+  --accent-soft: rgba(244, 173, 102, 0.16);
+  --cyan: #6ec8f5;
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-sm: 6px;
+  --panel-w: 300px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+#ny-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+  cursor: grab;
+}
+#ny-canvas:active { cursor: grabbing; }
+
+#ny-ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* Barra superior izquierda: brújula + marca + acciones */
+.ny-hud-tl {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 10px 30px rgba(3, 8, 22, 0.42);
+  pointer-events: auto;
+}
+
+.ny-compass {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.ny-compass-n {
+  position: absolute;
+  top: -3px;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  pointer-events: none;
+}
+
+.ny-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  padding-right: 4px;
+}
+.ny-brand-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+.ny-brand-sub {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.ny-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+
+.ny-icon-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 160ms var(--ease), color 160ms var(--ease), border-color 160ms var(--ease);
+}
+.ny-icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+.ny-icon-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--border-active);
+  color: var(--accent);
+}
+.ny-icon-btn:focus-visible,
+.ny-poi-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Tarjeta inferior izquierda con info del POI activo */
+.ny-poi-card {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  width: min(360px, calc(100vw - 32px));
+  padding: 13px 15px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(3, 8, 22, 0.45);
+  pointer-events: auto;
+  transition: transform 240ms var(--ease), opacity 240ms var(--ease);
+}
+.ny-poi-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.ny-tag {
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.ny-orbit-pill {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(110, 200, 245, 0.14);
+  color: var(--cyan);
+  border: 1px solid rgba(110, 200, 245, 0.28);
+}
+.ny-orbit-pill.is-free {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(244, 173, 102, 0.35);
+}
+.ny-card-title {
+  margin: 0 0 4px 0;
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.ny-card-desc {
+  margin: 0;
+  font-size: 12.2px;
+  line-height: 1.48;
+  color: var(--ink-muted);
+}
+
+/* Panel lateral colapsable de POIs (escritorio) */
+.ny-panel {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: var(--panel-w);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 14px 40px rgba(3, 8, 22, 0.52);
+  pointer-events: auto;
+  transition: transform 280ms var(--ease), opacity 220ms var(--ease);
+}
+.ny-panel.is-closed {
+  transform: translateX(calc(100% + 24px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ny-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 12px 11px 15px;
+  border-bottom: 1px solid var(--border);
+}
+.ny-panel-eyebrow {
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--accent);
+}
+.ny-panel-heading {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+  margin-top: 2px;
+}
+
+.ny-poi-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ny-poi-list::-webkit-scrollbar { width: 5px; }
+.ny-poi-list::-webkit-scrollbar-thumb { background: rgba(205, 224, 255, 0.16); border-radius: 99px; }
+
+.ny-poi-btn {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background 150ms var(--ease), border-color 150ms var(--ease);
+}
+.ny-poi-btn:hover {
+  background: var(--surface-hover);
+}
+.ny-poi-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--border-active);
+}
+
+.ny-poi-key {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+.ny-poi-btn.is-active .ny-poi-key {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #131926;
+}
+.ny-poi-txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.ny-poi-name {
+  font-size: 12.8px;
+  font-weight: 550;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ny-poi-sub {
+  font-size: 10.8px;
+  color: var(--ink-dim);
+}
+.ny-poi-btn.is-active .ny-poi-sub { color: var(--ink-muted); }
+.ny-poi-arrow {
+  color: var(--ink-dim);
+  flex-shrink: 0;
+  opacity: 0.6;
+}
+.ny-poi-btn.is-active .ny-poi-arrow {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.ny-panel-foot {
+  padding: 9px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--ink-dim);
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin-right: 2px;
+}
+
+/* Overlay de atajos de teclado (H) */
+.ny-help {
+  position: fixed;
+  top: 74px;
+  left: 16px;
+  width: min(340px, calc(100vw - 32px));
+  padding: 13px 15px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 14px 36px rgba(3, 8, 22, 0.56);
+  pointer-events: auto;
+}
+.ny-help[hidden] { display: none; }
+.ny-help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  padding-bottom: 8px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid var(--border);
+}
+.ny-help-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  font-size: 11.8px;
+  align-items: center;
+}
+.ny-help-grid > div:nth-child(even) {
+  color: var(--ink-muted);
+}
+
+/* Diseño adaptable en pantallas estrechas: bottom sheet */
+@media (max-width: 819px) {
+  .ny-hud-tl {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    justify-content: space-between;
+    padding: 7px 10px;
+  }
+  .ny-brand-sub { display: none; }
+  .ny-poi-card {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    bottom: 10px;
+    padding: 10px 12px;
+  }
+  body.ny-panel-open .ny-poi-card {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(16px);
+  }
+  .ny-panel {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    max-height: 54vh;
+    border-radius: 16px;
+  }
+  .ny-panel.is-closed {
+    transform: translateY(calc(100% + 24px));
+    opacity: 0;
+  }
+  .ny-panel-foot { display: none; }
+  .ny-help {
+    top: 64px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+  }
+}
