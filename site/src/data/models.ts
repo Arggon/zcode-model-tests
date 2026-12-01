@@ -9,11 +9,11 @@ export const MODELS: ModelProfile[] = [
     tier: 'Flagship',
     accentDot: '#ff6b4a',
     summary:
-      'Arquitectura modular de alta precisión. En el diorama 3D de Nueva York separó la escena en 12 módulos compilables, añadió reflejos planares reales en el agua, mesher voxel con AO horneado y supersampling 2160² con MSAA 8×.',
+      'Arquitectura modular de alta precisión. En el diorama 3D de Nueva York separó la escena en 13 módulos compilables (incluyendo navegación orbital interactiva por teclado y panel de 10 puntos de interés), reflejos planares reales en el agua, mesher voxel con AO horneado y determinismo byte a byte entre sesiones.',
     strengths: [
-      'Modularización limpia y pipeline reproducible (src/ + build.mjs + caché CDN)',
-      'Reflejos planares con plano de recorte oblicuo y determinismo bit-exacto por construcción',
-      'Alta fidelidad geométrica en landmarks y SVG limpio en versión v2',
+      'Modularización limpia y pipeline reproducible (13 módulos src/ + build.mjs + caché CDN + nav-test.mjs)',
+      'Reflejos planares con plano de recorte oblicuo y determinismo cross-session al sembrar el ruido de GTAOPass',
+      'Iteración interactiva impecable: navegación WASD/ratón/táctil y panel de 10 POI con vuelos suaves de 1.8 s',
     ],
     repoFolder: 'ZAI/GLM-5.4',
   },

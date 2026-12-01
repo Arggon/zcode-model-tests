@@ -8,11 +8,11 @@ const files = readdirSync(srcDir).filter(f => /^\d\d_.*\.js$/.test(f)).sort();
 const js = files.map(f => `// ==== src/${f} ${'='.repeat(Math.max(0, 60 - f.length))}\n` + readFileSync(join(srcDir, f), 'utf8').trimEnd()).join('\n\n');
 const THREE_VERSION = '0.170.0';
 const html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="es" data-zcode-design>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>New York — a voxel diorama at blue hour</title>
+<title>Nueva York — diorama voxel a la hora azul</title>
 <style>
   html, body { margin: 0; height: 100%; background: #070b18; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; }

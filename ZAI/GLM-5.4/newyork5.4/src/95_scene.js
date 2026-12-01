@@ -168,14 +168,20 @@ if (!FX_FLAGS.has('nodyn')) DYN = timed('dynamics', buildDynamics);
 const CAM = { R0: 340, push: 9, H0: 90, hAmp: 3, pitch: 14 * DEG, target: new THREE.Vector3(-14, 0, 21), a0: -3 * DEG, amp: 19 * DEG };
 const DBG_CAM = QS.get('cam') ? QS.get('cam').split(',').map(Number) : null;   // ?cam=cx,cy,cz,tx,ty,tz[,fov] — fixed inspection camera
 if (DBG_CAM && DBG_CAM[6]) { camera.fov = DBG_CAM[6]; camera.updateProjectionMatrix(); }
-function cameraPose(t) {
-  if (DBG_CAM) { camera.position.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]); camera.lookAt(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]); return; }
+let NAV = null;                                   // controlador de navegación en vivo (96_nav.js); null en modo render
+function cinematicPose(t, outPos, outLook) {     // pose del recorrido automático, sin tocar la cámara
   const a = CAM.a0 + CAM.amp * Math.sin(OMEGA * t);
   const R = CAM.R0 - CAM.push * Math.cos(OMEGA * t);
   const H = CAM.H0 - CAM.hAmp * Math.cos(OMEGA * t);
-  const cx = CAM.target.x + R * Math.sin(a), cz = CAM.target.z + R * Math.cos(a);
-  camera.position.set(cx, H, cz);
-  camera.lookAt(CAM.target.x, H - R * Math.tan(CAM.pitch), CAM.target.z);
+  outPos.set(CAM.target.x + R * Math.sin(a), H, CAM.target.z + R * Math.cos(a));
+  outLook.set(CAM.target.x, H - R * Math.tan(CAM.pitch), CAM.target.z);
+}
+CAM.look = new THREE.Vector3();
+function cameraPose(t) {
+  if (DBG_CAM) { camera.position.set(DBG_CAM[0], DBG_CAM[1], DBG_CAM[2]); camera.lookAt(DBG_CAM[3], DBG_CAM[4], DBG_CAM[5]); return; }
+  if (NAV && NAV.active) { NAV.apply(camera, t); return; }   // el usuario tiene el control
+  cinematicPose(t, camera.position, CAM.look);
+  camera.lookAt(CAM.look);
 }
 
 // ---- dynamic systems (defined in 90_dynamic.js) -------------------------------------------
@@ -186,7 +192,9 @@ function buildPost(W, H) {
   composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 8 }));
   composer.addPass(new RenderPass(scene, camera));
   if (!FX_FLAGS.has('nogtao')) {
-  gtaoPass = new GTAOPass(scene, camera, W, H);
+  // GTAOPass construye un SimplexNoise() para el denoise de Poisson, y three.js siembra su tabla con Math.random():
+  // sin esto la textura de ruido cambia en cada carga de página y la oclusión difiere entre sesiones.
+  { const realRandom = Math.random; Math.random = mulberry32(0x6A0D51E); gtaoPass = new GTAOPass(scene, camera, W, H); Math.random = realRandom; }
   gtaoPass.output = GTAOPass.OUTPUT.Default;
   gtaoPass.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.0, thickness: 1.0, scale: 1.0, samples: 16, distanceFallOff: 1.0, screenSpaceRadius: false });
   gtaoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
@@ -205,6 +213,7 @@ function setSize(w, h) {
   VW = w; VH = h;
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (NAV) NAV.layout(w, h);                       // en vivo: hueco para el panel de navegación
   if (composer) composer.setSize(w, h);
 }
 
@@ -237,12 +246,13 @@ async function grabFrame(t, url) {
 window.grabFrame = grabFrame;
 
 // ---- boot -----------------------------------------------------------------------------------------
-const W0 = RENDER_MODE ? parseInt(QS.get('w') || '2160', 10) : Math.floor(innerWidth * Math.min(2, devicePixelRatio || 1));
-const H0 = RENDER_MODE ? parseInt(QS.get('h') || '2160', 10) : Math.floor(innerHeight * Math.min(2, devicePixelRatio || 1));
+const LIVE_SCALE = Math.min(2, Math.max(1.5, devicePixelRatio || 1));   // en vivo: mínimo 1,5× (supersolape) para bordes limpios y niebla suave
+const W0 = RENDER_MODE ? parseInt(QS.get('w') || '2160', 10) : Math.floor(innerWidth * LIVE_SCALE);
+const H0 = RENDER_MODE ? parseInt(QS.get('h') || '2160', 10) : Math.floor(innerHeight * LIVE_SCALE);
 setSize(W0, H0);
 buildPost(W0, H0);
 boot('post');
-if (!RENDER_MODE) addEventListener('resize', () => setSize(Math.floor(innerWidth * Math.min(2, devicePixelRatio || 1)), Math.floor(innerHeight * Math.min(2, devicePixelRatio || 1))));
+if (!RENDER_MODE) addEventListener('resize', () => setSize(Math.floor(innerWidth * LIVE_SCALE), Math.floor(innerHeight * LIVE_SCALE)));
 boot('pre-render'); renderAt(0);
 boot('first-frame');
 BUILD_LOG.total = Math.round(performance.now() - T0_BUILD);
@@ -251,8 +261,12 @@ window.__ready = true;
 
 if (!RENDER_MODE) {
   const start = performance.now();
+  let last = start;
   renderer.setAnimationLoop(() => {
-    const t = ((performance.now() - start) / 1000) % LOOP;
+    const now = performance.now();
+    const t = ((now - start) / 1000) % LOOP;
+    if (NAV) NAV.update(Math.min(0.05, (now - last) / 1000));
+    last = now;
     pose(t);
     composer.render();
   });

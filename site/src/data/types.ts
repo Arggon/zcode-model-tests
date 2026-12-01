@@ -83,6 +83,14 @@ export interface BenchmarkMetricColumn {
   mono?: boolean;
 }
 
+export interface FollowUpPrompt {
+  id: string;
+  label: string;
+  modelId: string;
+  text: string;
+  outcome: string;
+}
+
 export interface Benchmark {
   id: string;
   code: string;
@@ -99,6 +107,7 @@ export interface Benchmark {
   promptStatus: 'verified' | 'pending';
   promptText: string;
   promptNote: string;
+  followUpPrompts?: FollowUpPrompt[];
   metricColumns: BenchmarkMetricColumn[];
   submissions: Submission[];
   takeaways: string[];

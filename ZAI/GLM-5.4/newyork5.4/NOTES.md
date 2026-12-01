@@ -164,7 +164,7 @@ the CDN's; the HTML is unchanged.
   `codec_name=h264  profile=High  level=41  1080×1080  pix_fmt=yuv420p  color_range=tv
   color_space/primaries/transfer=bt709  chroma_location=left  r_frame_rate=30/1
   duration=12.000000  nb_frames=360 (360 counted with -count_frames)  audio streams=0
-  size=11,832,692 bytes (11.83 MB)  bit_rate≈7.9 Mbit/s  moov before mdat (+faststart)`.
+  size=11,829,697 bytes (11.83 MB)  bit_rate≈7.9 Mbit/s  moov before mdat (+faststart)`.
 - **Seam metric** on the encoded file: mean |Δ| between consecutive frames is 4.24 (358→359),
   4.40 (359→0) and 4.24 (0→1) — the join is an ordinary frame step (the small extra is the
   I-frame at the GOP boundary, not a motion jump).
@@ -182,3 +182,38 @@ about **12 h 35 min**, of which about **9 h 20 min** was an idle pause between t
 sessions — **active build time ≈ 3 h 15 min**: scene authoring and iteration ≈ 2 h, render
 harness plus debugging (CDN stall, NaN in a shader, traffic periodicity, bit-exactness) ≈ 45 min,
 and the final render 8 min 27 s (506 s for 360 frames at ≈1.33 s per 2160² frame, RTX 3090).
+
+## Navegación interactiva (añadida después del primer entrega)
+
+`new-york.html` ahora es explorable en el modo en vivo (abierto sin parámetros). El modo `?render=1`
+y `renderAt(t)` no cambian: no se crea ni el panel ni los listeners.
+
+- **Cámara orbital alrededor de un punto de mira** (`src/96_nav.js`). `W A S D` o las flechas
+  desplazan el punto de mira por la ciudad, `Q`/`E` orbitan, `R`/`F` suben o bajan el ángulo,
+  `T`/`G` suben o bajan el punto de mira, `+`/`−` y la rueda hacen zoom (hacia el cursor), `Mayús`
+  triplica la velocidad. La velocidad de desplazamiento es proporcional a la distancia, con
+  aceleración y inercia suavizadas; el punto de mira está acotado a la isla y el zoom a 22–950.
+  Ratón: arrastrar orbita, botón derecho desplaza, doble clic centra; en táctil, un dedo orbita y
+  dos dedos hacen zoom y desplazan.
+- **Panel de puntos de interés**: diez botones (Estatua de la Libertad, Cascadas del puerto,
+  The Battery, Puente de Brooklyn, DUMBO, One WTC, Empire State, Chrysler, Times Square, Central
+  Park) que vuelan la cámara en 1,8 s con interpolación en logaritmo del zoom y arco más corto;
+  cada uno muestra una ficha con datos reales. Teclas `1`–`0`, `Esc` (vista general), `Espacio`
+  (pausa el recorrido donde esté / reanuda con un fundido de 1,6 s), `H` (ayuda de teclas).
+  Brújula que gira con el rumbo; botón para ocultar el panel; aviso inferior inicial.
+- En pantallas anchas la vista se descentra (`camera.setViewOffset`) para que la ciudad quede en
+  la zona libre a la izquierda del panel; en móvil el panel pasa a ser una hoja inferior.
+- El modo en vivo renderiza a 1,5× como mínimo (supersolape) para bordes limpios y niebla suave.
+
+**Hallazgo importante.** Al comparar dos sesiones de render independientes de la misma build los
+fotogramas diferían ligeramente (≈1 LSB en el 8 % de los píxeles, concentrados en la ciudad).
+Causa: `GTAOPass` construye un `SimplexNoise()` para el denoise de Poisson y three.js siembra su
+tabla con `Math.random()`, así que la textura de ruido —y la oclusión— cambiaba en cada carga de
+la página (no entre fotogramas de la misma sesión, por eso la prueba de determinismo pasaba). Se
+corrigió sustituyendo `Math.random` por un generador sembrado solo durante la construcción del
+pase; ahora dos sesiones distintas producen PNG idénticos byte a byte, y `new-york.mp4` se volvió
+a renderizar desde esa build.
+
+Prueba del modo en vivo: `node tools/nav-test.mjs` (simula teclas, rueda, arrastre, botones,
+pausa/reanudación, panel oculto y vista móvil; guarda capturas en `preview/nav/`).
+
