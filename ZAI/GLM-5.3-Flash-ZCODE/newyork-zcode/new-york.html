@@ -1,0 +1,4820 @@
+<!DOCTYPE html>
+<html lang="en" data-zcode-design>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<link rel="icon" href="data:," />
+<title>New York City — Blue Hour Voxel Diorama</title>
+<style>
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #070d1c;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+
+
+// ---------------- rng.js ----------------
+// ============================================================
+// Deterministic PRNG, hash noise, color helpers & math utils
+// Zero Math.random() anywhere in the codebase.
+// ============================================================
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash3(x, y, z) {
+  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(z | 0, 2147483647);
+  h = (h ^ (h >>> 13)) | 0;
+  h = Math.imul(h, 1274126177);
+  h = h ^ (h >>> 16);
+  return (h >>> 0) / 4294967296;
+}
+
+function hash2(x, z) {
+  return hash3(x, 0, z);
+}
+
+function valueNoise2(x, z) {
+  const xi = Math.floor(x);
+  const zi = Math.floor(z);
+  const xf = x - xi;
+  const zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = zf * zf * (3 - 2 * zf);
+  const n00 = hash2(xi, zi);
+  const n10 = hash2(xi + 1, zi);
+  const n01 = hash2(xi, zi + 1);
+  const n11 = hash2(xi + 1, zi + 1);
+  const nx0 = n00 + (n10 - n00) * u;
+  const nx1 = n01 + (n11 - n01) * u;
+  return nx0 + (nx1 - nx0) * v;
+}
+
+function fbm2(x, z, octaves = 4) {
+  let sum = 0;
+  let amp = 0.5;
+  let freq = 1;
+  let norm = 0;
+  for (let i = 0; i < octaves; i++) {
+    sum += valueNoise2(x * freq, z * freq) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.03;
+  }
+  return sum / norm;
+}
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function fract(x) {
+  return x - Math.floor(x);
+}
+
+function mod(n, m) {
+  return ((n % m) + m) % m;
+}
+
+// ---------------- voxel.js ----------------
+// ============================================================
+// Palette & VoxelGrid with Face-Culled Mesher + Baked Vertex AO
+// ============================================================
+
+
+const MAT_MATTE = 0;
+const MAT_GLASS = 1;
+const MAT_EMISSIVE = 2;
+
+const PALETTE = [];
+const C = {};
+
+function defineColor(name, hex, bucket = MAT_MATTE, jitter = 0.035, emissiveBoost = 1.0) {
+  const id = PALETTE.length + 1;
+  const col = new THREE.Color(hex);
+  PALETTE.push({
+    id,
+    name,
+    r: col.r,
+    g: col.g,
+    b: col.b,
+    bucket,
+    jitter,
+    emissiveBoost,
+  });
+  C[name] = id;
+  return id;
+}
+
+// --- Geological strata & island underside (contrasted for clear strata reading) ---
+defineColor('SCHIST_DARK',    0x252c3b, MAT_MATTE, 0.045);
+defineColor('SCHIST_MID',     0x3a4559, MAT_MATTE, 0.05);
+defineColor('SCHIST_LIGHT',   0x556278, MAT_MATTE, 0.045);
+defineColor('SOIL_DARK',      0x4e3523, MAT_MATTE, 0.05);
+defineColor('SOIL_BROWN',     0x705036, MAT_MATTE, 0.055);
+defineColor('SOIL_WARM',      0x886446, MAT_MATTE, 0.045);
+defineColor('STONE_PALE',     0x9ca2aa, MAT_MATTE, 0.04);
+defineColor('STONE_FRAC',     0xbcc1c8, MAT_MATTE, 0.04);
+defineColor('ROOT_WOOD',      0x634329, MAT_MATTE, 0.04);
+defineColor('ROOT_LIGHT',     0x805a3b, MAT_MATTE, 0.04);
+
+// --- Streets, piers, waterfront ---
+defineColor('ASPHALT',        0x222733, MAT_MATTE, 0.022);
+defineColor('ASPHALT_MARK',   0x5d6578, MAT_MATTE, 0.015);
+defineColor('SIDEWALK',       0x6d7586, MAT_MATTE, 0.025);
+defineColor('COBBLE_DARK',    0x4b4e5c, MAT_MATTE, 0.055);
+defineColor('COBBLE_LIGHT',   0x6d7180, MAT_MATTE, 0.055);
+defineColor('PIER_WOOD',      0x543f30, MAT_MATTE, 0.045);
+defineColor('PIER_PILING',    0x271e18, MAT_MATTE, 0.03);
+defineColor('SEAWALL',        0x5e6776, MAT_MATTE, 0.04);
+defineColor('PARK_PATH',      0x999080, MAT_MATTE, 0.035);
+defineColor('PLAZA_TILE',     0x7d8496, MAT_MATTE, 0.025);
+
+// --- Parks & fall foliage ---
+defineColor('GRASS_DARK',     0x2b4b34, MAT_MATTE, 0.045);
+defineColor('GRASS_MID',      0x3d6640, MAT_MATTE, 0.045);
+defineColor('GRASS_OLIVE',    0x5a703a, MAT_MATTE, 0.045);
+defineColor('LEAF_GOLD',      0xdba138, MAT_MATTE, 0.06);
+defineColor('LEAF_AMBER',     0xd16e28, MAT_MATTE, 0.06);
+defineColor('LEAF_CRIMSON',   0xb2362a, MAT_MATTE, 0.06);
+defineColor('LEAF_OCHRE',     0xbd8830, MAT_MATTE, 0.055);
+defineColor('LEAF_PINE',      0x27503a, MAT_MATTE, 0.045);
+defineColor('TRUNK',          0x4c3424, MAT_MATTE, 0.04);
+
+// --- Masonry, limestone, brick, rooftops ---
+defineColor('LIMESTONE',      0xbeb8ac, MAT_MATTE, 0.03);
+defineColor('LIMESTONE_DARK', 0x8f8a80, MAT_MATTE, 0.03);
+defineColor('LIMESTONE_PALE', 0xdcd7cd, MAT_MATTE, 0.025);
+defineColor('GRANITE_BRIDGE', 0x999387, MAT_MATTE, 0.04);
+defineColor('GRANITE_DARK',   0x68645c, MAT_MATTE, 0.04);
+defineColor('GRANITE_LIGHT',  0xbab4a8, MAT_MATTE, 0.035);
+defineColor('BRICK_RED',      0x853b2e, MAT_MATTE, 0.055);
+defineColor('BRICK_BROWN',    0x6c4335, MAT_MATTE, 0.05);
+defineColor('BRICK_TAN',      0x947058, MAT_MATTE, 0.045);
+defineColor('CONCRETE_MID',   0x6e7685, MAT_MATTE, 0.035);
+defineColor('CONCRETE_DARK',  0x444c5b, MAT_MATTE, 0.035);
+defineColor('CONCRETE_WARM',  0x8e867b, MAT_MATTE, 0.035);
+defineColor('ROOF_TAR',       0x2c3340, MAT_MATTE, 0.03);
+defineColor('WATER_TOWER',    0x724c32, MAT_MATTE, 0.04);
+defineColor('IRON_DARK',      0x1e242e, MAT_MATTE, 0.02);
+defineColor('RED_STEPS',      0xd9262e, MAT_EMISSIVE, 0.02, 0.92);
+
+// --- Glass & Metal (bucket 1) ---
+defineColor('GLASS_DARK',     0x20324a, MAT_GLASS, 0.03);
+defineColor('GLASS_BLUE',     0x355780, MAT_GLASS, 0.03);
+defineColor('GLASS_ICE',      0x6b92bd, MAT_GLASS, 0.025);
+defineColor('GLASS_STEEL',    0x4f6d8f, MAT_GLASS, 0.025);
+defineColor('CHRYSLER_METAL', 0xc8d2df, MAT_GLASS, 0.02);
+defineColor('CHRYSLER_BRIGHT',0xe4ecf7, MAT_GLASS, 0.015);
+defineColor('COPPER_MAIN',    0x5db09b, MAT_GLASS, 0.025);
+defineColor('COPPER_LIGHT',   0x82cfbc, MAT_GLASS, 0.02);
+defineColor('COPPER_DARK',    0x3e7d6f, MAT_GLASS, 0.025);
+defineColor('GOLD_TORCH',     0xe4aa46, MAT_GLASS, 0.02);
+
+// --- Emissives (bucket 2) — tuned for restrained bloom & crisp color saturation ---
+defineColor('WIN_WARM',       0xffbe68, MAT_EMISSIVE, 0.04, 1.18);
+defineColor('WIN_AMBER',      0xff9c42, MAT_EMISSIVE, 0.04, 1.12);
+defineColor('WIN_CREAM',      0xffdfa6, MAT_EMISSIVE, 0.03, 1.24);
+defineColor('WIN_COOL',       0x99c6ff, MAT_EMISSIVE, 0.03, 1.02);
+defineColor('CROWN_ESB',      0xffe0a8, MAT_EMISSIVE, 0.01, 1.52);
+defineColor('CROWN_ESB_GOLD', 0xffaa50, MAT_EMISSIVE, 0.01, 1.48);
+defineColor('CROWN_CHRYSLER', 0xeaf4ff, MAT_EMISSIVE, 0.01, 1.45);
+defineColor('TORCH_FLAME',    0xffcc5c, MAT_EMISSIVE, 0.01, 2.25);
+defineColor('BEACON_RED',     0xff362c, MAT_EMISSIVE, 0.01, 1.85);
+defineColor('BEACON_WHITE',   0xe8f3ff, MAT_EMISSIVE, 0.01, 1.65);
+defineColor('BRIDGE_LAMP',    0xffad50, MAT_EMISSIVE, 0.01, 1.55);
+defineColor('BILL_CYAN',      0x22c8f5, MAT_EMISSIVE, 0.02, 1.12);
+defineColor('BILL_MAGENTA',   0xf23698, MAT_EMISSIVE, 0.02, 1.12);
+defineColor('BILL_GOLD',      0xf5be30, MAT_EMISSIVE, 0.02, 1.12);
+defineColor('BILL_RED',       0xeb3434, MAT_EMISSIVE, 0.02, 1.10);
+defineColor('BILL_WHITE',     0xdce8ff, MAT_EMISSIVE, 0.01, 1.08);
+defineColor('PARK_LAMP',      0xffbc62, MAT_EMISSIVE, 0.01, 1.35);
+
+class VoxelGrid {
+  constructor(minX, maxX, minY, maxY, minZ, maxZ) {
+    this.minX = minX;
+    this.maxX = maxX;
+    this.minY = minY;
+    this.maxY = maxY;
+    this.minZ = minZ;
+    this.maxZ = maxZ;
+    this.sx = maxX - minX + 1;
+    this.sy = maxY - minY + 1;
+    this.sz = maxZ - minZ + 1;
+    this.strideY = this.sx;
+    this.strideZ = this.sx * this.sy;
+    this.data = new Uint8Array(this.sx * this.sy * this.sz);
+  }
+
+  inBounds(x, y, z) {
+    return (
+      x >= this.minX && x <= this.maxX &&
+      y >= this.minY && y <= this.maxY &&
+      z >= this.minZ && z <= this.maxZ
+    );
+  }
+
+  set(x, y, z, id) {
+    x = Math.round(x);
+    y = Math.round(y);
+    z = Math.round(z);
+    if (!this.inBounds(x, y, z)) return;
+    const idx = (x - this.minX) + (y - this.minY) * this.strideY + (z - this.minZ) * this.strideZ;
+    this.data[idx] = id;
+  }
+
+  setIfEmpty(x, y, z, id) {
+    x = Math.round(x);
+    y = Math.round(y);
+    z = Math.round(z);
+    if (!this.inBounds(x, y, z)) return;
+    const idx = (x - this.minX) + (y - this.minY) * this.strideY + (z - this.minZ) * this.strideZ;
+    if (this.data[idx] === 0) this.data[idx] = id;
+  }
+
+  get(x, y, z) {
+    if (!this.inBounds(x, y, z)) return 0;
+    const idx = (x - this.minX) + (y - this.minY) * this.strideY + (z - this.minZ) * this.strideZ;
+    return this.data[idx];
+  }
+
+  fillBox(x0, y0, z0, x1, y1, z1, id) {
+    const ax = Math.max(this.minX, Math.round(Math.min(x0, x1)));
+    const bx = Math.min(this.maxX, Math.round(Math.max(x0, x1)));
+    const ay = Math.max(this.minY, Math.round(Math.min(y0, y1)));
+    const by = Math.min(this.maxY, Math.round(Math.max(y0, y1)));
+    const az = Math.max(this.minZ, Math.round(Math.min(z0, z1)));
+    const bz = Math.min(this.maxZ, Math.round(Math.max(z0, z1)));
+    for (let z = az; z <= bz; z++) {
+      const oz = (z - this.minZ) * this.strideZ;
+      for (let y = ay; y <= by; y++) {
+        const ozy = oz + (y - this.minY) * this.strideY;
+        for (let x = ax; x <= bx; x++) {
+          this.data[ozy + (x - this.minX)] = id;
+        }
+      }
+    }
+  }
+
+  buildMeshes() {
+    const buckets = [
+      { pos: [], norm: [], col: [], idx: [] },
+      { pos: [], norm: [], col: [], idx: [] },
+      { pos: [], norm: [], col: [], idx: [] },
+    ];
+
+    const FACES = [
+      {
+        n: [1, 0, 0], shade: 0.90,
+        verts: [
+          { p: [1, 0, 1], s1: [1, -1, 0], s2: [1, 0, 1], c: [1, -1, 1] },
+          { p: [1, 0, 0], s1: [1, -1, 0], s2: [1, 0, -1], c: [1, -1, -1] },
+          { p: [1, 1, 0], s1: [1, 1, 0],  s2: [1, 0, -1], c: [1, 1, -1] },
+          { p: [1, 1, 1], s1: [1, 1, 0],  s2: [1, 0, 1],  c: [1, 1, 1] },
+        ],
+      },
+      {
+        n: [-1, 0, 0], shade: 0.97,
+        verts: [
+          { p: [0, 0, 0], s1: [-1, -1, 0], s2: [-1, 0, -1], c: [-1, -1, -1] },
+          { p: [0, 0, 1], s1: [-1, -1, 0], s2: [-1, 0, 1],  c: [-1, -1, 1] },
+          { p: [0, 1, 1], s1: [-1, 1, 0],  s2: [-1, 0, 1],  c: [-1, 1, 1] },
+          { p: [0, 1, 0], s1: [-1, 1, 0],  s2: [-1, 0, -1], c: [-1, 1, -1] },
+        ],
+      },
+      {
+        n: [0, 1, 0], shade: 1.0,
+        verts: [
+          { p: [0, 1, 1], s1: [-1, 1, 0], s2: [0, 1, 1],  c: [-1, 1, 1] },
+          { p: [1, 1, 1], s1: [1, 1, 0],  s2: [0, 1, 1],  c: [1, 1, 1] },
+          { p: [1, 1, 0], s1: [1, 1, 0],  s2: [0, 1, -1], c: [1, 1, -1] },
+          { p: [0, 1, 0], s1: [-1, 1, 0], s2: [0, 1, -1], c: [-1, 1, -1] },
+        ],
+      },
+      {
+        n: [0, -1, 0], shade: 0.74,
+        verts: [
+          { p: [0, 0, 0], s1: [-1, -1, 0], s2: [0, -1, -1], c: [-1, -1, -1] },
+          { p: [1, 0, 0], s1: [1, -1, 0],  s2: [0, -1, -1], c: [1, -1, -1] },
+          { p: [1, 0, 1], s1: [1, -1, 0],  s2: [0, -1, 1],  c: [1, -1, 1] },
+          { p: [0, 0, 1], s1: [-1, -1, 0], s2: [0, -1, 1],  c: [-1, -1, 1] },
+        ],
+      },
+      {
+        n: [0, 0, 1], shade: 0.94,
+        verts: [
+          { p: [0, 0, 1], s1: [-1, 0, 1], s2: [0, -1, 1], c: [-1, -1, 1] },
+          { p: [1, 0, 1], s1: [1, 0, 1],  s2: [0, -1, 1], c: [1, -1, 1] },
+          { p: [1, 1, 1], s1: [1, 0, 1],  s2: [0, 1, 1],  c: [1, 1, 1] },
+          { p: [0, 1, 1], s1: [-1, 0, 1], s2: [0, 1, 1],  c: [-1, 1, 1] },
+        ],
+      },
+      {
+        n: [0, 0, -1], shade: 0.86,
+        verts: [
+          { p: [1, 0, 0], s1: [1, 0, -1],  s2: [0, -1, -1], c: [1, -1, -1] },
+          { p: [0, 0, 0], s1: [-1, 0, -1], s2: [0, -1, -1], c: [-1, -1, -1] },
+          { p: [0, 1, 0], s1: [-1, 0, -1], s2: [0, 1, -1],  c: [-1, 1, -1] },
+          { p: [1, 1, 0], s1: [1, 0, -1],  s2: [0, 1, -1],  c: [1, 1, -1] },
+        ],
+      },
+    ];
+
+    const AO_CURVE = [0.52, 0.71, 0.86, 1.0];
+    const data = this.data;
+    const sx = this.sx, sy = this.sy, sz = this.sz;
+    const strideY = this.strideY, strideZ = this.strideZ;
+    const minX = this.minX, minY = this.minY, minZ = this.minZ;
+
+    const isSolidLocal = (lx, ly, lz) => {
+      if (lx < 0 || lx >= sx || ly < 0 || ly >= sy || lz < 0 || lz >= sz) return 0;
+      return data[lx + ly * strideY + lz * strideZ] !== 0 ? 1 : 0;
+    };
+
+    let solidCount = 0;
+    let faceCount = 0;
+
+    for (let lz = 0; lz < sz; lz++) {
+      const oz = lz * strideZ;
+      const wz = lz + minZ;
+      for (let ly = 0; ly < sy; ly++) {
+        const ozy = oz + ly * strideY;
+        const wy = ly + minY;
+        for (let lx = 0; lx < sx; lx++) {
+          const id = data[ozy + lx];
+          if (id === 0) continue;
+          solidCount++;
+          const wx = lx + minX;
+          const pal = PALETTE[id - 1];
+          const bkt = buckets[pal.bucket];
+          const isEmissive = pal.bucket === MAT_EMISSIVE;
+
+          const j = (hash3(wx, wy, wz) - 0.5) * 2 * pal.jitter;
+          const baseR = clamp(pal.r + j, 0, 1);
+          const baseG = clamp(pal.g + j, 0, 1);
+          const baseB = clamp(pal.b + j, 0, 1);
+
+          for (let f = 0; f < 6; f++) {
+            const face = FACES[f];
+            const nx = lx + face.n[0];
+            const ny = ly + face.n[1];
+            const nz = lz + face.n[2];
+            if (isSolidLocal(nx, ny, nz)) continue;
+
+            faceCount++;
+            const baseVert = bkt.pos.length / 3;
+            const aos = [1, 1, 1, 1];
+
+            for (let v = 0; v < 4; v++) {
+              const vd = face.verts[v];
+              bkt.pos.push(wx + vd.p[0], wy + vd.p[1], wz + vd.p[2]);
+              bkt.norm.push(face.n[0], face.n[1], face.n[2]);
+
+              let aoFactor = 1.0;
+              if (!isEmissive) {
+                const s1 = isSolidLocal(lx + vd.s1[0], ly + vd.s1[1], lz + vd.s1[2]);
+                const s2 = isSolidLocal(lx + vd.s2[0], ly + vd.s2[1], lz + vd.s2[2]);
+                const c = (s1 && s2) ? 1 : isSolidLocal(lx + vd.c[0], ly + vd.c[1], lz + vd.c[2]);
+                const occ = 3 - (s1 + s2 + c);
+                aoFactor = AO_CURVE[occ] * face.shade;
+              } else {
+                aoFactor = pal.emissiveBoost;
+              }
+              aos[v] = aoFactor;
+              bkt.col.push(baseR * aoFactor, baseG * aoFactor, baseB * aoFactor);
+            }
+
+            if (aos[0] + aos[2] > aos[1] + aos[3]) {
+              bkt.idx.push(baseVert, baseVert + 1, baseVert + 2, baseVert, baseVert + 2, baseVert + 3);
+            } else {
+              bkt.idx.push(baseVert + 1, baseVert + 2, baseVert + 3, baseVert + 1, baseVert + 3, baseVert);
+            }
+          }
+        }
+      }
+    }
+
+    const toGeo = (b) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+      g.setIndex(b.idx);
+      g.computeBoundingSphere();
+      return g;
+    };
+
+    const matteMesh = new THREE.Mesh(
+      toGeo(buckets[MAT_MATTE]),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.86,
+        metalness: 0.04,
+      })
+    );
+    matteMesh.castShadow = true;
+    matteMesh.receiveShadow = true;
+
+    const glassMesh = new THREE.Mesh(
+      toGeo(buckets[MAT_GLASS]),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.24,
+        metalness: 0.52,
+      })
+    );
+    glassMesh.castShadow = true;
+    glassMesh.receiveShadow = true;
+
+    const emissiveMesh = new THREE.Mesh(
+      toGeo(buckets[MAT_EMISSIVE]),
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        toneMapped: false,
+      })
+    );
+
+    return {
+      matteMesh,
+      glassMesh,
+      emissiveMesh,
+      stats: { solidCount, faceCount },
+    };
+  }
+}
+
+// ---------------- layout.js ----------------
+// ============================================================
+// Island layout: Manhattan peninsula, Hudson & East Rivers,
+// Harbor wedge, Liberty Island, compact Brooklyn waterfront,
+// layered geological strata, stepped ledges, roots & pilings.
+// ============================================================
+
+
+const WATER_Y = 0;
+const STREET_Y = 4;
+
+function edgeLerp(z, zs, vs) {
+  if (z <= zs[0]) return vs[0];
+  if (z >= zs[zs.length - 1]) return vs[zs.length - 1];
+  for (let i = 1; i < zs.length; i++) {
+    if (z <= zs[i]) {
+      const t = (z - zs[i - 1]) / (zs[i] - zs[i - 1]);
+      return lerp(vs[i - 1], vs[i], t);
+    }
+  }
+  return vs[vs.length - 1];
+}
+
+// ---- Manhattan tapered peninsula: Z from -92 (North) to +42 (Battery tip) ----
+const MAN_Z = [-92, -80, -64, -46, -28, -10,   8,  22,  32,  38,  42];
+const MAN_W = [-23, -27, -28, -28, -26, -24, -22, -20, -16, -10,  -4];
+const MAN_E = [ 19,  21,  22,  21,  19,  16,  14,  11,   7,   3,  -1];
+
+function manWest(z) {
+  return edgeLerp(z, MAN_Z, MAN_W) + (fbm2(z * 0.06, 2.3, 3) - 0.5) * 2.2;
+}
+function manEast(z) {
+  return edgeLerp(z, MAN_Z, MAN_E) + (fbm2(z * 0.06, 7.7, 3) - 0.5) * 2.2;
+}
+
+// ---- Brooklyn / DUMBO waterfront: east bank of wide East River ----
+const BK_Z = [-16,  -4,  10,  22,  34,  42,  46];
+const BK_W = [ 54,  50,  49,  49,  51,  55,  62];
+const BK_E = [ 70,  76,  78,  78,  76,  72,  66];
+
+function bkWest(z) {
+  return edgeLerp(z, BK_Z, BK_W) + (fbm2(z * 0.07, 11.1, 3) - 0.5) * 2.0;
+}
+function bkEast(z) {
+  return edgeLerp(z, BK_Z, BK_E) + (fbm2(z * 0.06, 15.3, 3) - 0.5) * 2.4;
+}
+
+// ---- Floating island outer rim ----
+const RIM_Z = [-98, -80, -50, -10,  25,  55,  76,  86,  90];
+const RIM_W = [-46, -56, -62, -64, -66, -64, -56, -42, -26];
+const RIM_E = [ 44,  58,  68,  78,  80,  74,  60,  44,  26];
+
+function islandWest(z) {
+  return edgeLerp(z, RIM_Z, RIM_W) + (fbm2(z * 0.055, 4.1, 3) - 0.5) * 4.5;
+}
+function islandEast(z) {
+  return edgeLerp(z, RIM_Z, RIM_E) + (fbm2(z * 0.055, 9.4, 3) - 0.5) * 4.5;
+}
+function islandNorth(x) {
+  return -96 + (fbm2(x * 0.055, 19.2, 3) - 0.5) * 4.5 + Math.max(0, (Math.abs(x) - 24) * 0.18);
+}
+function islandSouth(x) {
+  const curve = (x * x) / 360;
+  return 88 - curve + (fbm2(x * 0.055, 27.6, 3) - 0.5) * 3.8;
+}
+
+// ---- Landmark anchor coordinates ----
+const LIBERTY_POS  = { x: -43, z: 59 }; // Clear left foreground: torch stays free of skyline through full orbit!
+const OWTC_POS     = { x: -12, z: 18 };
+const BRIDGE_Z     = 18;
+const BRIDGE_X0    = 11;
+const BRIDGE_X1    = 50;
+const BRIDGE_T1    = 22;
+const BRIDGE_T2    = 39;
+const ESB_POS      = { x: -2,  z: -35 };
+const CHRYSLER_POS = { x: 14,  z: -42 };
+const TIMES_SQ_POS = { x: -17, z: -37 };
+const CPARK_BOUNDS = { x0: -16, x1: 11, z0: -88, z1: -56 };
+const BOW_BRIDGE   = { x: -3,  z: -71 };
+
+function inCentralPark(x, z) {
+  return x >= CPARK_BOUNDS.x0 && x <= CPARK_BOUNDS.x1 && z >= CPARK_BOUNDS.z0 && z <= CPARK_BOUNDS.z1;
+}
+
+function inBatteryPark(x, z) {
+  return z >= 32 && z <= 42 && x >= manWest(z) + 1 && x <= manEast(z) - 1;
+}
+
+function inLibertyIsland(x, z) {
+  const dx = (x - LIBERTY_POS.x) / 10.5;
+  const dz = (z - LIBERTY_POS.z) / 9.5;
+  return dx * dx + dz * dz <= 1.0;
+}
+
+function regionAt(x, z) {
+  if (z < islandNorth(x) || z > islandSouth(x)) return 0;
+  if (x < islandWest(z) || x > islandEast(z)) return 0;
+
+  if (z >= -92 && z <= 42) {
+    if (x >= manWest(z) && x <= manEast(z)) return 1;
+  }
+  if (inLibertyIsland(x, z)) return 4;
+  if (z >= -16 && z <= 46) {
+    if (x >= bkWest(z) && x <= bkEast(z)) return 2;
+  }
+  return 10;
+}
+
+const isWater = (r) => r === 10;
+const isLand = (r) => r === 1 || r === 2 || r === 4;
+
+const PIERS = [
+  { x0: -33, z0:  16, x1: -21, z1:  19 },
+  { x0: -35, z0:   2, x1: -23, z1:   5 },
+  { x0: -36, z0: -14, x1: -24, z1: -11 },
+  { x0: -38, z0: -30, x1: -26, z1: -27 },
+  { x0:   7, z0:  28, x1:  16, z1:  31 },
+  { x0: -10, z0:  41, x1:  -5, z1:  47 },
+  { x0:  42, z0:  27, x1:  51, z1:  30 },
+  { x0:  44, z0:  36, x1:  53, z1:  39 },
+  { x0:  43, z0:   4, x1:  51, z1:   7 },
+];
+
+// ============================================================
+// Front waterfall ribbon bands (broad ribbons separated by exposed
+// layered rock cliffs so strata & jagged underside read vividly!)
+// ============================================================
+function isFrontWaterfallX(x) {
+  return (
+    (x >= -50 && x <= -34) ||
+    (x >= -22 && x <=  -3) ||
+    (x >=   9 && x <=  28) ||
+    (x >=  38 && x <=  51)
+  );
+}
+
+function buildIsland(grid) {
+  const sx = grid.sx;
+  const sz = grid.sz;
+  const regMap = new Uint8Array(sx * sz);
+
+  for (let lz = 0; lz < sz; lz++) {
+    const z = lz + grid.minZ;
+    for (let lx = 0; lx < sx; lx++) {
+      const x = lx + grid.minX;
+      regMap[lx + lz * sx] = regionAt(x, z);
+    }
+  }
+
+  const getReg = (x, z) => {
+    const lx = x - grid.minX;
+    const lz = z - grid.minZ;
+    if (lx < 0 || lx >= sx || lz < 0 || lz >= sz) return 0;
+    return regMap[lx + lz * sx];
+  };
+
+  // Chamfer distance from outer void rim
+  const distMap = new Uint8Array(sx * sz);
+  for (let i = 0; i < sx * sz; i++) distMap[i] = regMap[i] === 0 ? 0 : 255;
+  for (let lz = 0; lz < sz; lz++) {
+    for (let lx = 0; lx < sx; lx++) {
+      const idx = lx + lz * sx;
+      let d = distMap[idx];
+      if (d === 0) continue;
+      if (lx > 0) d = Math.min(d, distMap[idx - 1] + 1);
+      if (lz > 0) d = Math.min(d, distMap[idx - sx] + 1);
+      distMap[idx] = d;
+    }
+  }
+  for (let lz = sz - 1; lz >= 0; lz--) {
+    for (let lx = sx - 1; lx >= 0; lx--) {
+      const idx = lx + lz * sx;
+      let d = distMap[idx];
+      if (d === 0) continue;
+      if (lx < sx - 1) d = Math.min(d, distMap[idx + 1] + 1);
+      if (lz < sz - 1) d = Math.min(d, distMap[idx + sx] + 1);
+      distMap[idx] = d;
+    }
+  }
+
+  // Pass 1: Build sculpted floating island with distinct strata, stepped ledges & jagged underside
+  for (let lz = 0; lz < sz; lz++) {
+    const z = lz + grid.minZ;
+    for (let lx = 0; lx < sx; lx++) {
+      const x = lx + grid.minX;
+      const r = regMap[lx + lz * sx];
+      if (r === 0) continue;
+
+      const dRim = distMap[lx + lz * sx];
+      const nBig = fbm2(x * 0.035 + 5.1, z * 0.035 + 11.7, 4);
+      const nJag = fbm2(x * 0.12 + 2.4, z * 0.12 + 8.3, 3);
+      const nLedge = fbm2(x * 0.07 - 7.1, z * 0.07 + 3.9, 2);
+
+      // Dramatic deep sculpted keel & stepped perimeter ledges
+      const rimFactor = clamp(dRim / 24, 0, 1);
+      const keelCurve = Math.pow(rimFactor, 0.65);
+      const landBonus = isLand(r) ? 8.5 : 0.0;
+      const baseDepth = 5.5 + keelCurve * (27 + landBonus) + (nBig - 0.44) * 16 * keelCurve + (nJag - 0.5) * 10 * rimFactor;
+
+      let bottom = -Math.round(clamp(baseDepth, 4, 42));
+      if (dRim >= 2 && dRim <= 11 && nLedge > 0.54) {
+        bottom = Math.round(bottom / 4) * 4; // Crisp geological stepped ledges
+      }
+
+      // Organic stepped rock rim outcrops on non-waterfall edges; flush riverbed on waterfall lips
+      const isSouthRim = isWater(r) && dRim <= 2 && z > 45 && getReg(x, z + 1) === 0;
+      const isRockLip = isSouthRim && !isFrontWaterfallX(x);
+      const isFallLip = isWater(r) && dRim <= 2 && !isRockLip;
+      const lipExtra = isRockLip && hash2(x * 3, z * 7) < 0.45 ? 1 : 0;
+      const topY = isWater(r)
+        ? (isRockLip ? WATER_Y + lipExtra : (isFallLip ? WATER_Y - 1 : WATER_Y - 2))
+        : STREET_Y;
+
+      for (let y = bottom; y <= topY; y++) {
+        let id;
+        const strataWave = Math.round((fbm2(x * 0.055, z * 0.055, 2) - 0.5) * 4);
+        const sy = y + strataWave;
+
+        if (isWater(r) && !isRockLip) {
+          // Layered cliff visible beneath harbor water: brown soil -> pale fractured stone -> grey schist
+          if (y === topY) {
+            id = C.SCHIST_DARK;
+          } else if (sy >= -5) {
+            id = hash2(x * 5 + y, z * 3) < 0.55 ? C.SOIL_BROWN : C.SOIL_DARK;
+          } else if (sy >= -10) {
+            id = hash2(x * 7 + y, z * 11) < 0.48 ? C.STONE_FRAC : C.STONE_PALE;
+          } else if (sy >= -22) {
+            id = hash2(x * 3 + y, z * 9) < 0.45 ? C.SCHIST_LIGHT : C.SCHIST_MID;
+          } else {
+            id = hash2(x * 9 + y, z * 5) < 0.2 ? C.STONE_PALE : C.SCHIST_DARK;
+          }
+        } else {
+          const depthFromStreet = STREET_Y - y;
+          if (depthFromStreet === 0 && !isRockLip) {
+            id = r === 4 ? C.GRASS_MID : C.SIDEWALK;
+          } else if (sy >= -3) {
+            id = hash2(x * 3, z * 7 + y) < 0.45 ? C.SOIL_WARM : C.SOIL_BROWN;
+          } else if (sy >= -7) {
+            id = hash2(x * 5 + y, z * 3) < 0.45 ? C.SOIL_DARK : C.SOIL_BROWN;
+          } else if (sy >= -12) {
+            id = hash2(x * 7 + y, z * 13) < 0.46 ? C.STONE_FRAC : C.STONE_PALE;
+          } else if (sy >= -24) {
+            id = hash2(x * 11, z * 5 + y) < 0.2 ? C.STONE_PALE
+              : (hash2(x * 3 + y, z * 9) < 0.5 ? C.SCHIST_LIGHT : C.SCHIST_MID);
+          } else {
+            id = hash2(x * 9 + y, z * 7) < 0.16 ? C.STONE_PALE
+              : (hash2(x * 5, z * 13 + y) < 0.4 ? C.SCHIST_MID : C.SCHIST_DARK);
+          }
+        }
+        grid.set(x, y, z, id);
+      }
+    }
+  }
+
+  // Pass 2: Seawalls and dark pier pilings beneath shoreline streets
+  for (let lz = 0; lz < sz; lz++) {
+    const z = lz + grid.minZ;
+    for (let lx = 0; lx < sx; lx++) {
+      const x = lx + grid.minX;
+      const r = regMap[lx + lz * sx];
+      if (!isLand(r)) continue;
+      const touchesWater =
+        isWater(getReg(x + 1, z)) || isWater(getReg(x - 1, z)) ||
+        isWater(getReg(x, z + 1)) || isWater(getReg(x, z - 1)) ||
+        getReg(x + 1, z) === 0 || getReg(x - 1, z) === 0 ||
+        getReg(x, z + 1) === 0 || getReg(x, z - 1) === 0;
+      if (touchesWater) {
+        for (let y = WATER_Y - 1; y <= STREET_Y; y++) {
+          const isPiling = (x + z) % 3 === 0 && y < STREET_Y;
+          grid.set(x, y, z, y === STREET_Y ? C.SEAWALL : (isPiling ? C.PIER_PILING : C.CONCRETE_DARK));
+        }
+      }
+    }
+  }
+
+  // Pass 3: Wooden piers & dark pilings
+  for (const p of PIERS) {
+    const deckY = STREET_Y - 1;
+    for (let z = p.z0; z <= p.z1; z++) {
+      for (let x = p.x0; x <= p.x1; x++) {
+        grid.set(x, deckY, z, C.PIER_WOOD);
+      }
+    }
+    for (let x = p.x0; x <= p.x1; x += 3) {
+      grid.set(x, deckY + 1, p.z0, C.PIER_PILING);
+      grid.set(x, deckY + 1, p.z1, C.PIER_PILING);
+    }
+    for (let z = p.z0; z <= p.z1; z += 3) {
+      for (let x = p.x0; x <= p.x1; x += 3) {
+        for (let y = deckY - 1; y >= WATER_Y - 3; y--) {
+          grid.set(x, y, z, C.PIER_PILING);
+        }
+      }
+    }
+    const endX = Math.abs(p.x0) > Math.abs(p.x1) ? p.x0 : p.x1;
+    const midZ = Math.round((p.z0 + p.z1) / 2);
+    grid.set(endX, deckY + 1, midZ, C.IRON_DARK);
+    grid.set(endX, deckY + 2, midZ, C.PARK_LAMP);
+  }
+
+  // Pass 4: Slivers of roots below Central Park & protruding from northern strata
+  for (let i = 0; i < 32; i++) {
+    let rx = Math.round(lerp(CPARK_BOUNDS.x0 - 2, CPARK_BOUNDS.x1 + 2, hash2(i * 19, 3)));
+    let rz = Math.round(lerp(CPARK_BOUNDS.z0 - 4, CPARK_BOUNDS.z1, hash2(i * 31, 11)));
+    let startY = -5;
+    for (let y = grid.minY; y <= 0; y++) {
+      if (grid.get(rx, y, rz) !== 0) {
+        startY = y - 1;
+        break;
+      }
+    }
+    const len = 5 + Math.floor(hash2(rx * 5, rz * 7 + i) * 10);
+    for (let k = 0; k < len; k++) {
+      const y = startY - k;
+      if (y < grid.minY + 1) break;
+      grid.setIfEmpty(rx, y, rz, k % 3 === 0 ? C.ROOT_LIGHT : C.ROOT_WOOD);
+      if (hash2(rx + k, rz * 3) < 0.35) rx += hash2(k * 7, i) < 0.5 ? 1 : -1;
+      if (hash2(rz + k, rx * 5) < 0.35) rz += hash2(k * 13, i) < 0.5 ? 1 : -1;
+    }
+  }
+  for (let x = CPARK_BOUNDS.x0; x <= CPARK_BOUNDS.x1; x += 2) {
+    if (hash2(x * 7, 99) > 0.65) continue;
+    const zEdge = Math.round(islandNorth(x));
+    const len = 5 + Math.floor(hash2(x * 13, 41) * 8);
+    for (let k = 0; k < len; k++) {
+      grid.setIfEmpty(x, STREET_Y - 3 - k, zEdge - 1, k % 2 === 0 ? C.ROOT_WOOD : C.ROOT_LIGHT);
+    }
+  }
+
+  return { regMap, distMap };
+}
+
+function collectWaterfallSegments() {
+  const segments = [];
+  const isW = (x, z) => regionAt(x, z) === 10;
+  const isVoid = (x, z) => regionAt(x, z) === 0;
+
+  // Front (south) harbor edge: 4 broad ribbons with exposed layered cliffs between them
+  let current = [];
+  for (let x = -64; x <= 74; x++) {
+    let rimZ = null;
+    if (isFrontWaterfallX(x)) {
+      for (let z = 88; z >= 45; z--) {
+        if (isW(x, z) && isVoid(x, z + 1)) {
+          rimZ = z;
+          break;
+        }
+      }
+    }
+    if (rimZ !== null) {
+      current.push({ x, z: rimZ + 0.98, nx: 0, nz: 1, kind: 'front' });
+    } else if (current.length > 0) {
+      if (current.length >= 3) segments.push(current);
+      current = [];
+    }
+  }
+  if (current.length >= 3) segments.push(current);
+
+  // West side edge: thinner falls
+  let sideW = [];
+  for (let z = -72; z <= 70; z++) {
+    let rimX = null;
+    for (let x = -70; x <= -20; x++) {
+      if (isW(x, z) && isVoid(x - 1, z)) {
+        rimX = x;
+        break;
+      }
+    }
+    const band = Math.sin(z * 0.16 + 0.5) > 0.15;
+    if (rimX !== null && band) {
+      sideW.push({ x: rimX + 0.02, z, nx: -1, nz: 0, kind: 'side' });
+    } else if (sideW.length > 0) {
+      if (sideW.length >= 3) segments.push(sideW);
+      sideW = [];
+    }
+  }
+  if (sideW.length >= 3) segments.push(sideW);
+
+  // East side edge: thinner falls
+  let sideE = [];
+  for (let z = -72; z <= 70; z++) {
+    let rimX = null;
+    for (let x = 82; x >= 20; x--) {
+      if (isW(x, z) && isVoid(x + 1, z)) {
+        rimX = x;
+        break;
+      }
+    }
+    const band = Math.sin(z * 0.17 + 1.8) > 0.2;
+    if (rimX !== null && band) {
+      sideE.push({ x: rimX + 0.98, z, nx: 1, nz: 0, kind: 'side' });
+    } else if (sideE.length > 0) {
+      if (sideE.length >= 3) segments.push(sideE);
+      sideE = [];
+    }
+  }
+  if (sideE.length >= 3) segments.push(sideE);
+
+  return segments;
+}
+
+function placeVoxelTree(grid, x, z, groundY, radius, seed, forceAutumn = true) {
+  const trunkH = 2 + Math.floor(hash2(seed * 7, z * 3) * 2);
+  for (let y = groundY + 1; y <= groundY + trunkH; y++) {
+    grid.set(x, y, z, C.TRUNK);
+  }
+  const autumnPal = [C.LEAF_GOLD, C.LEAF_AMBER, C.LEAF_CRIMSON, C.LEAF_OCHRE, C.LEAF_PINE];
+  const parkPal = [C.LEAF_PINE, C.GRASS_MID, C.LEAF_OCHRE, C.LEAF_GOLD];
+  const pal = forceAutumn ? autumnPal : parkPal;
+  const leaf = pal[Math.floor(hash2(seed * 13 + x, z * 17) * pal.length)];
+  const topY = groundY + trunkH + 1;
+
+  for (let dy = -1; dy <= radius; dy++) {
+    const r = dy === radius ? Math.max(1, radius - 1) : (dy === -1 ? Math.max(1, radius - 1) : radius);
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const d2 = dx * dx + dz * dz + dy * dy * 0.7;
+        if (d2 <= radius * radius + 0.4) {
+          const h = hash2(x + dx * 5 + dy, z + dz * 7 + seed);
+          if (h < 0.16) continue;
+          const col = h > 0.88 ? C.LEAF_GOLD : leaf;
+          grid.setIfEmpty(x + dx, topY + dy, z + dz, col);
+        }
+      }
+    }
+  }
+}
+
+// ---------------- landmarks.js ----------------
+// ============================================================
+// Iconic NYC Landmarks:
+//  - Empire State Building (limestone shaft, setbacks, lit crown, mast)
+//  - Chrysler Building (silver terraced arches, triangular windows, spire)
+//  - One World Trade Center (square base, tapered triangular glass faces, antenna)
+//  - Brooklyn Bridge (paired open Gothic arches, promenade, catenary cables,
+//    vertical hangers, diagonal stays, amber lights)
+//  - Statue of Liberty (high-res 0.5-unit sub-voxel copper sculpture with
+//    7-ray crown, sculpted robe, tablet, raised lit torch) + Fort Wood star wall
+//  - Times Square (Broadway diagonal, TKTS red steps, plaza, animated billboards)
+//  - Central Park (elongated fall foliage, curving paths, lake, Bow Bridge)
+//  - DUMBO Waterfront (brick warehouses, cobbled street, waterfront park)
+// ============================================================
+
+
+
+
+// ============================================================
+// 1. EMPIRE STATE BUILDING
+// ============================================================
+function buildEmpireState(grid) {
+  const cx = ESB_POS.x;
+  const cz = ESB_POS.z;
+  const baseY = STREET_Y + 1;
+
+  // Helper to paint a limestone Art Deco tier with vertical window bands
+  const buildTier = (rx, rz, y0, y1, litDensity = 0.55) => {
+    for (let y = y0; y <= y1; y++) {
+      const isBand = (y - y0) % 2 === 0;
+      for (let dz = -rz; dz <= rz; dz++) {
+        for (let dx = -rx; dx <= rx; dx++) {
+          const onX = Math.abs(dx) === rx;
+          const onZ = Math.abs(dz) === rz;
+          const isEdge = onX || onZ;
+          const isCorner = onX && onZ;
+          if (!isEdge) {
+            if (y === y1) grid.set(cx + dx, y, cz + dz, C.LIMESTONE_DARK);
+            else if (Math.abs(dx) === rx - 1 || Math.abs(dz) === rz - 1) grid.set(cx + dx, y, cz + dz, C.LIMESTONE_DARK);
+            continue;
+          }
+          // Vertical Art Deco recessed window stripes along facades
+          let id = C.LIMESTONE;
+          if (isCorner) {
+            id = C.LIMESTONE_PALE;
+          } else {
+            const coord = onX ? dz : dx;
+            const isWindowCol = Math.abs(coord) % 2 === 1;
+            if (isWindowCol && isBand) {
+              const h = hash3(cx + dx, y, cz + dz);
+              if (h < litDensity) {
+                id = h < litDensity * 0.55 ? C.WIN_WARM : (h < litDensity * 0.85 ? C.WIN_CREAM : C.WIN_AMBER);
+              } else {
+                id = C.GLASS_DARK;
+              }
+            } else if (isWindowCol) {
+              id = C.LIMESTONE_DARK;
+            } else {
+              id = C.LIMESTONE_PALE;
+            }
+          }
+          grid.set(cx + dx, y, cz + dz, id);
+        }
+      }
+    }
+  };
+
+  // Stepped Art Deco massing (sculpted height so full mast fits cleanly inside square diorama frame)
+  buildTier(6, 5, baseY,      baseY + 8,  0.52); // Podium
+  buildTier(5, 4, baseY + 9,  baseY + 18, 0.50); // Lower setbacks
+  buildTier(4, 4, baseY + 19, baseY + 44, 0.56); // Main iconic limestone shaft
+  // Classic ESB recessed side notches (vertical fins)
+  for (let y = baseY + 19; y <= baseY + 44; y++) {
+    grid.set(cx - 4, y, cz, y % 2 === 0 ? C.WIN_CREAM : C.LIMESTONE_DARK);
+    grid.set(cx + 4, y, cz, y % 2 === 0 ? C.WIN_CREAM : C.LIMESTONE_DARK);
+  }
+  buildTier(3, 3, baseY + 45, baseY + 55, 0.62); // Upper shoulders
+  buildTier(2, 2, baseY + 56, baseY + 62, 0.72); // 86th floor observatory base
+
+  // Illuminated Art Deco Crown & Mooring Mast (lit warm gold/cream)
+  for (let y = baseY + 63; y <= baseY + 67; y++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+        const onPerim = Math.abs(dx) === 2 || Math.abs(dz) === 2 || (Math.abs(dx) === 1 && Math.abs(dz) === 1);
+        const id = onPerim ? (y === baseY + 64 || y === baseY + 66 ? C.CROWN_ESB : C.CROWN_ESB_GOLD) : C.LIMESTONE_PALE;
+        grid.set(cx + dx, y, cz + dz, id);
+      }
+    }
+  }
+  // Upper crown collar
+  for (let y = baseY + 68; y <= baseY + 72; y++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (Math.abs(dx) === 1 && Math.abs(dz) === 1 && y > baseY + 70) continue;
+        const id = (dx === 0 || dz === 0) ? C.CROWN_ESB : C.LIMESTONE_PALE;
+        grid.set(cx + dx, y, cz + dz, id);
+      }
+    }
+  }
+  // Slim mast + glowing tip beacon (reaches Y ≈ 92)
+  for (let y = baseY + 73; y <= baseY + 87; y++) {
+    grid.set(cx, y, cz, y >= baseY + 85 ? C.BEACON_RED : (y % 4 === 0 ? C.BEACON_WHITE : C.CHRYSLER_BRIGHT));
+  }
+}
+
+// ============================================================
+// 2. CHRYSLER BUILDING
+// ============================================================
+function buildChrysler(grid) {
+  const cx = CHRYSLER_POS.x;
+  const cz = CHRYSLER_POS.z;
+  const baseY = STREET_Y + 1;
+
+  const buildBox = (r, y0, y1, litRate) => {
+    for (let y = y0; y <= y1; y++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const onX = Math.abs(dx) === r;
+          const onZ = Math.abs(dz) === r;
+          if (!onX && !onZ) {
+            if (y === y1) grid.set(cx + dx, y, cz + dz, C.LIMESTONE_DARK);
+            continue;
+          }
+          const isCorner = onX && onZ;
+          let id = C.LIMESTONE_PALE;
+          if (isCorner) {
+            id = C.CONCRETE_DARK; // Art Deco dark corner accent bands
+          } else if (y % 2 === 0 && (Math.abs(dx) + Math.abs(dz)) % 2 === 1) {
+            const h = hash3(cx + dx, y, cz + dz);
+            id = h < litRate ? (h < litRate * 0.6 ? C.WIN_CREAM : C.WIN_WARM) : C.GLASS_DARK;
+          }
+          grid.set(cx + dx, y, cz + dz, id);
+        }
+      }
+    }
+  };
+
+  buildBox(5, baseY,      baseY + 8,  0.48);
+  buildBox(4, baseY + 9,  baseY + 20, 0.50);
+  buildBox(3, baseY + 21, baseY + 45, 0.55);
+
+  // Iconic silver sunburst terraced crown with stacked triangular lit windows
+  const crownTiers = [
+    { y0: baseY + 46, h: 4, r: 3, winOffset: 0 },
+    { y0: baseY + 50, h: 4, r: 3, winOffset: 1 },
+    { y0: baseY + 54, h: 4, r: 2, winOffset: 0 },
+    { y0: baseY + 58, h: 4, r: 2, winOffset: 1 },
+    { y0: baseY + 62, h: 4, r: 1, winOffset: 0 },
+  ];
+  for (const tier of crownTiers) {
+    for (let dy = 0; dy < tier.h; dy++) {
+      const y = tier.y0 + dy;
+      const r = tier.r;
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const ax = Math.abs(dx);
+          const az = Math.abs(dz);
+          if (dy >= tier.h - 1 && ax === r && az === r && r >= 2) continue;
+          const onEdge = ax === r || az === r;
+          if (!onEdge && dy < tier.h - 1) continue;
+          const isMidFace = (ax === r && az <= Math.max(0, r - 1 - Math.floor(dy / 2))) ||
+                            (az === r && ax <= Math.max(0, r - 1 - Math.floor(dy / 2)));
+          let id = C.CHRYSLER_METAL;
+          if (dy === 0) id = C.CHRYSLER_BRIGHT;
+          else if (isMidFace && (dy === 1 || (dy === 2 && (dx === 0 || dz === 0)))) {
+            id = C.CROWN_CHRYSLER;
+          } else if (dy === tier.h - 1) {
+            id = C.CHRYSLER_BRIGHT;
+          }
+          grid.set(cx + dx, y, cz + dz, id);
+        }
+      }
+    }
+  }
+  // Narrow stainless-steel spire (reaches Y ≈ 83)
+  for (let y = baseY + 66; y <= baseY + 78; y++) {
+    grid.set(cx, y, cz, y >= baseY + 77 ? C.BEACON_WHITE : C.CHRYSLER_BRIGHT);
+  }
+}
+
+// ============================================================
+// 3. ONE WORLD TRADE CENTER
+//    Square base -> tapered triangular glass faces -> slender antenna
+// ============================================================
+function buildOneWTC(grid) {
+  const cx = OWTC_POS.x;
+  const cz = OWTC_POS.z;
+  const baseY = STREET_Y + 1;
+
+  // Square glass-fin podium base (9x9, 10 high)
+  for (let y = baseY; y <= baseY + 9; y++) {
+    for (let dz = -4; dz <= 4; dz++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const onEdge = Math.abs(dx) === 4 || Math.abs(dz) === 4;
+        if (!onEdge && y < baseY + 9) continue;
+        const fin = ((dx + dz) & 1) === 0;
+        const id = y === baseY + 9 ? C.GLASS_STEEL : (fin ? C.GLASS_BLUE : C.GLASS_DARK);
+        grid.set(cx + dx, y, cz + dz, id);
+      }
+    }
+  }
+
+  // Tapered triangular chamfered glass shaft (56 voxels tall)
+  // Cross-section is the exact intersection of an axis-aligned square (radius R1)
+  // and a 45°-rotated square (L1 radius R2), smoothly morphing from square at bottom
+  // to rotated square at top -> produces the real 8 alternating triangular facets!
+  const shaftH = 47;
+  for (let dy = 0; dy < shaftH; dy++) {
+    const u = dy / (shaftH - 1);
+    const y = baseY + 10 + dy;
+    const rSquare = lerp(4.35, 3.05, u);
+    const rDiag   = lerp(7.9,  3.20, u);
+    for (let dz = -5; dz <= 5; dz++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        const maxC = Math.max(Math.abs(dx), Math.abs(dz));
+        const manh = Math.abs(dx) + Math.abs(dz);
+        if (maxC <= rSquare && manh <= rDiag) {
+          const isOuter =
+            (Math.max(Math.abs(dx) + 1, Math.abs(dz)) > rSquare || Math.abs(dx) + 1 + Math.abs(dz) > rDiag) ||
+            (Math.max(Math.abs(dx), Math.abs(dz) + 1) > rSquare || Math.abs(dx) + Math.abs(dz) + 1 > rDiag);
+          if (!isOuter && dy < shaftH - 1) continue;
+
+          const onDiagFace = (rDiag - manh) < (rSquare - maxC) + 0.55;
+          let id;
+          if (dy === shaftH - 1) {
+            id = C.CHRYSLER_BRIGHT;
+          } else if (dy % 6 === 0 && hash3(cx + dx, y, cz + dz) < 0.28) {
+            id = C.WIN_COOL;
+          } else if (dy % 3 === 1 && hash3(cx + dx, y, cz + dz) < 0.18) {
+            id = C.WIN_CREAM;
+          } else {
+            id = onDiagFace ? C.GLASS_ICE : C.GLASS_BLUE;
+            if (dy % 4 === 0 && !onDiagFace) id = C.GLASS_STEEL;
+          }
+          grid.set(cx + dx, y, cz + dz, id);
+        }
+      }
+    }
+  }
+
+  // Communication ring & lit spire crown
+  const roofY = baseY + 10 + shaftH;
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (dx * dx + dz * dz <= 4.5) {
+        const isRing = dx * dx + dz * dz >= 2;
+        grid.set(cx + dx, roofY, cz + dz, isRing ? C.CROWN_CHRYSLER : C.CHRYSLER_METAL);
+        if (dx * dx + dz * dz <= 2) grid.set(cx + dx, roofY + 1, cz + dz, C.CHRYSLER_BRIGHT);
+      }
+    }
+  }
+  // Slender antenna spire (reaches Y ≈ 77)
+  for (let y = roofY + 2; y <= roofY + 15; y++) {
+    const id = y >= roofY + 14 ? C.BEACON_WHITE : (y === roofY + 10 ? C.BEACON_RED : C.CHRYSLER_BRIGHT);
+    grid.set(cx, y, cz, id);
+  }
+}
+
+// ============================================================
+// 4. BROOKLYN BRIDGE (Voxel stone towers with paired open Gothic arches
+//    + roadway + raised promenade + fine 3D catenary suspension cables,
+//    vertical hangers, diagonal stays, and amber lamps)
+// ============================================================
+function buildBrooklynBridge(grid) {
+  const bz = BRIDGE_Z;
+  const deckY = STREET_Y + 6; // High clear span above East River (Y=10)
+  const towerH = 26;          // Tower crown at Y = 30
+
+  // Helper: build one stone Gothic tower with PAIRED OPEN POINTED ARCHES
+  const buildTower = (tx) => {
+    // River granite caisson pier foundation (X: tx-2..tx+2, Z: bz-5..bz+5)
+    for (let y = WATER_Y - 2; y <= deckY - 1; y++) {
+      for (let dz = -5; dz <= 5; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (Math.abs(dx) === 2 && Math.abs(dz) === 5 && y > WATER_Y + 1) continue;
+          const col = y <= WATER_Y + 1 ? C.GRANITE_DARK : (y === deckY - 1 ? C.GRANITE_LIGHT : C.GRANITE_BRIDGE);
+          grid.set(tx + dx, y, bz + dz, col);
+        }
+      }
+    }
+
+    // Upper tower body (deckY .. deckY + towerH - 6) with TWO side-by-side OPEN GOTHIC ARCHES
+    // Bridge runs along X, so the tower's broad face spans Z (bz-5 .. bz+5)
+    // Three vertical piers at dz = -5..-4 (north), dz = -1..+1 (center), dz = +4..+5 (south)
+    // Two open arch bays at dz = -3..-2 and dz = +2..+3!
+    const topY = WATER_Y + towerH;
+    for (let y = deckY; y <= topY; y++) {
+      const hAboveDeck = y - deckY;
+      for (let dz = -5; dz <= 5; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          // Pointed Gothic arch cutout in both bays (dz in [-3,-2] and [+2,+3])
+          const inNorthBay = dz === -3 || dz === -2;
+          const inSouthBay = dz === 2 || dz === 3;
+          let openArch = false;
+          if (inNorthBay || inSouthBay) {
+            if (hAboveDeck >= 1 && hAboveDeck <= 12) {
+              openArch = true;
+            } else if (hAboveDeck === 13) {
+              // Pointed Gothic apex: narrow to 1 voxel at inner edge
+              openArch = (dz === -2 || dz === 2);
+            }
+          }
+          if (openArch) continue;
+
+          // Buttress step-outs at pier columns
+          let id = C.GRANITE_BRIDGE;
+          if (y === topY || y === topY - 1) id = C.GRANITE_LIGHT; // Heavy stone cornice
+          else if ((y - deckY) % 4 === 0) id = C.GRANITE_DARK;    // Masonry courses
+          else if (Math.abs(dz) === 5 || dz === 0) id = C.GRANITE_LIGHT;
+          grid.set(tx + dx, y, bz + dz, id);
+        }
+      }
+      // Subtle stepped buttress pilasters on outer X faces of the 3 main piers
+      if (y <= topY - 2) {
+        for (const pz of [-5, 0, 5]) {
+          grid.set(tx - 2, y, bz + pz, y % 5 === 0 ? C.GRANITE_DARK : C.GRANITE_BRIDGE);
+          grid.set(tx + 2, y, bz + pz, y % 5 === 0 ? C.GRANITE_DARK : C.GRANITE_BRIDGE);
+        }
+      }
+    }
+    // Decorative cornice overhang at top of tower
+    for (let dz = -5; dz <= 5; dz++) {
+      grid.set(tx - 2, topY, bz + dz, C.GRANITE_LIGHT);
+      grid.set(tx + 2, topY, bz + dz, C.GRANITE_LIGHT);
+    }
+    // Warm amber uplights nestled in the Gothic arches
+    grid.set(tx, deckY + 14, bz - 2, C.BRIDGE_LAMP);
+    grid.set(tx, deckY + 14, bz + 2, C.BRIDGE_LAMP);
+    // Aviation beacon on tower top
+    grid.set(tx, topY + 1, bz, C.BRIDGE_LAMP);
+  };
+
+  buildTower(BRIDGE_T1);
+  buildTower(BRIDGE_T2);
+
+  // Masonry stone anchorages at Manhattan & Brooklyn approaches
+  const buildAnchorage = (ax) => {
+    for (let y = STREET_Y; y <= deckY - 1; y++) {
+      for (let dz = -4; dz <= 4; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const arch = (Math.abs(dz) <= 1 && y >= STREET_Y + 1 && y <= deckY - 3);
+          if (arch) continue;
+          grid.set(ax + dx, y, bz + dz, y === deckY - 1 ? C.GRANITE_LIGHT : C.GRANITE_BRIDGE);
+        }
+      }
+    }
+  };
+  buildAnchorage(BRIDGE_X0);
+  buildAnchorage(BRIDGE_X1);
+
+  // Roadway deck + raised central wooden promenade + ramps down to streets
+  for (let x = BRIDGE_X0 - 5; x <= BRIDGE_X1 + 6; x++) {
+    let yDeck = deckY;
+    if (x < BRIDGE_X0) {
+      const t = (BRIDGE_X0 - x) / 6;
+      yDeck = Math.round(lerp(deckY, STREET_Y + 1, t));
+    } else if (x > BRIDGE_X1) {
+      const t = (x - BRIDGE_X1) / 7;
+      yDeck = Math.round(lerp(deckY, STREET_Y + 1, t));
+    } else {
+      // Subtle graceful arch camber across the main river span
+      const mid = (BRIDGE_T1 + BRIDGE_T2) * 0.5;
+      const half = (BRIDGE_X1 - BRIDGE_X0) * 0.5;
+      const u = (x - mid) / half;
+      yDeck = deckY + Math.round((1 - u * u) * 1.4);
+    }
+
+    // Steel truss underside + asphalt roadways (dz = -3,-2 and +2,+3)
+    for (let dz = -3; dz <= 3; dz++) {
+      const isRoad = Math.abs(dz) >= 2;
+      const isPromenade = Math.abs(dz) <= 1;
+      // Don't overwrite tower piers at the exact pier Z positions
+      const atTower = (Math.abs(x - BRIDGE_T1) <= 1 || Math.abs(x - BRIDGE_T2) <= 1);
+      if (atTower && Math.abs(dz) <= 1) {
+        grid.set(x, yDeck + 1, bz + dz, C.PIER_WOOD);
+        continue;
+      }
+      grid.set(x, yDeck - 1, bz + dz, C.IRON_DARK);
+      if (isRoad) {
+        grid.set(x, yDeck, bz + dz, C.ASPHALT);
+      } else if (isPromenade) {
+        // Raised pedestrian promenade one voxel above roadway
+        grid.set(x, yDeck, bz + dz, C.IRON_DARK);
+        grid.set(x, yDeck + 1, bz + dz, dz === 0 ? C.PIER_WOOD : C.GRANITE_LIGHT);
+      }
+    }
+
+  // Subtle deck rail posts (delicate amber lamps are rendered as crisp small bulbs in buildBrooklynBridgeCables)
+    if (x >= BRIDGE_X0 && x <= BRIDGE_X1 && (x - BRIDGE_X0) % 5 === 0) {
+      if (Math.abs(x - BRIDGE_T1) > 2 && Math.abs(x - BRIDGE_T2) > 2) {
+        grid.set(x, yDeck + 1, bz - 4, C.IRON_DARK);
+        grid.set(x, yDeck + 1, bz + 4, C.IRON_DARK);
+      }
+    }
+  }
+}
+
+// Crisp 3D suspension cables, vertical hangers, diagonal Roebling stays, and cable necklace lights
+function buildBrooklynBridgeCables() {
+  const group = new THREE.Group();
+  const bz = BRIDGE_Z + 0.5;
+  const deckBase = STREET_Y + 6.5;
+  const towerTopY = WATER_Y + 26.2;
+  const t1 = BRIDGE_T1 + 0.5;
+  const t2 = BRIDGE_T2 + 0.5;
+  const x0 = BRIDGE_X0 - 1.5;
+  const x1 = BRIDGE_X1 + 2.5;
+
+  const cableMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4454,
+    roughness: 0.45,
+    metalness: 0.65,
+  });
+  const stayMat = new THREE.MeshStandardMaterial({
+    color: 0x5d687b,
+    roughness: 0.5,
+    metalness: 0.5,
+  });
+  const bulbMat = new THREE.MeshBasicMaterial({
+    color: 0xffc670,
+    toneMapped: false,
+  });
+
+  // Catenary cable height profile along X
+  const cableY = (x) => {
+    if (x <= t1) {
+      const u = clamp((x - x0) / (t1 - x0), 0, 1);
+      return lerp(deckBase + 1.5, towerTopY, Math.pow(u, 1.75));
+    } else if (x >= t2) {
+      const u = clamp((x1 - x) / (x1 - t2), 0, 1);
+      return lerp(deckBase + 1.5, towerTopY, Math.pow(u, 1.75));
+    } else {
+      const mid = (t1 + t2) * 0.5;
+      const half = (t2 - t1) * 0.5;
+      const u = (x - mid) / half; // -1..1
+      return lerp(deckBase + 3.2, towerTopY, u * u);
+    }
+  };
+
+  const deckAt = (x) => {
+    const mid = (t1 + t2) * 0.5;
+    const half = (x1 - x0) * 0.5;
+    const u = clamp((x - mid) / half, -1, 1);
+    return deckBase + (1 - u * u) * 1.4;
+  };
+
+  // Helper to add a sharp rectangular beam/wire between two 3D points (voxel-clean aesthetic)
+  const beamGeo = new THREE.BoxGeometry(1, 1, 1);
+  const wireMatrices = [];
+  const stayMatrices = [];
+  const bulbMatrices = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  const tmpA = new THREE.Vector3();
+  const tmpB = new THREE.Vector3();
+  const tmpMid = new THREE.Vector3();
+  const tmpDir = new THREE.Vector3();
+  const tmpQ = new THREE.Quaternion();
+  const tmpS = new THREE.Vector3();
+
+  const pushBeam = (arr, ax, ay, az, bx, by, bzPt, thickness) => {
+    tmpA.set(ax, ay, az);
+    tmpB.set(bx, by, bzPt);
+    tmpDir.subVectors(tmpB, tmpA);
+    const len = tmpDir.length();
+    if (len < 0.05) return;
+    tmpMid.addVectors(tmpA, tmpB).multiplyScalar(0.5);
+    tmpDir.divideScalar(len);
+    tmpQ.setFromUnitVectors(up, tmpDir);
+    tmpS.set(thickness, len, thickness);
+    const m = new THREE.Matrix4().compose(tmpMid, tmpQ, tmpS);
+    arr.push(m);
+  };
+
+  // Four main suspension cables (outer north/south + inner promenade pair)
+  const cableZOffsets = [-3.6, -1.2, 1.2, 3.6];
+  const steps = 46;
+  for (const dz of cableZOffsets) {
+    const z = bz + dz;
+    const isOuter = Math.abs(dz) > 2;
+    for (let i = 0; i < steps; i++) {
+      const xa = lerp(x0, x1, i / steps);
+      const xb = lerp(x0, x1, (i + 1) / steps);
+      pushBeam(wireMatrices, xa, cableY(xa), z, xb, cableY(xb), z, isOuter ? 0.34 : 0.24);
+      // Warm amber necklace lights along outer suspension cables + deck rail lamps
+      if (isOuter && i % 2 === 1 && i > 1 && i < steps - 1) {
+        const xm = (xa + xb) * 0.5;
+        const ym = cableY(xm) + 0.36;
+        bulbMatrices.push(new THREE.Matrix4().compose(
+          new THREE.Vector3(xm, ym, z),
+          new THREE.Quaternion(),
+          new THREE.Vector3(0.30, 0.30, 0.30)
+        ));
+      }
+      if (isOuter && i % 5 === 2 && i > 2 && i < steps - 2) {
+        const xm = (xa + xb) * 0.5;
+        if (Math.abs(xm - t1) > 2.2 && Math.abs(xm - t2) > 2.2) {
+          bulbMatrices.push(new THREE.Matrix4().compose(
+            new THREE.Vector3(xm, deckAt(xm) + 1.85, z),
+            new THREE.Quaternion(),
+            new THREE.Vector3(0.42, 0.42, 0.42)
+          ));
+        }
+      }
+    }
+
+    // Vertical suspender hangers
+    for (let x = x0 + 2; x <= x1 - 2; x += 2.0) {
+      if (Math.abs(x - t1) < 1.8 || Math.abs(x - t2) < 1.8) continue;
+      const cy = cableY(x);
+      const dy = deckAt(x);
+      if (cy - dy > 1.2) {
+        pushBeam(stayMatrices, x, dy, z, x, cy, z, 0.11);
+      }
+    }
+
+    // Signature Roebling diagonal stays fanning out from both stone towers
+    for (const tx of [t1, t2]) {
+      const topAnchorY = towerTopY - 0.6;
+      const offsets = [-9, -6.5, -4, 4, 6.5, 9];
+      for (const ox of offsets) {
+        const destX = tx + ox;
+        if (destX < x0 + 1 || destX > x1 - 1) continue;
+        pushBeam(stayMatrices, tx, topAnchorY, z, destX, deckAt(destX) + 0.4, z, 0.10);
+      }
+    }
+  }
+
+  const makeInst = (mats, material) => {
+    const im = new THREE.InstancedMesh(beamGeo, material, mats.length);
+    for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+    im.instanceMatrix.needsUpdate = true;
+    return im;
+  };
+
+  group.add(makeInst(wireMatrices, cableMat));
+  group.add(makeInst(stayMatrices, stayMat));
+  group.add(makeInst(bulbMatrices, bulbMat));
+
+  return group;
+}
+
+// ============================================================
+// 5. STATUE OF LIBERTY + FORT WOOD (Star-shaped walls + stone pedestal
+//    + high-precision 0.5-unit sub-voxel oxidized copper sculpture)
+// ============================================================
+function buildLibertyIsland(grid) {
+  const cx = LIBERTY_POS.x;
+  const cz = LIBERTY_POS.z;
+  const baseY = STREET_Y;
+
+  // Star-shaped Fort Wood walls (11-point star bastion)
+  for (let dz = -9; dz <= 9; dz++) {
+    for (let dx = -9; dx <= 9; dx++) {
+      const dist = Math.hypot(dx, dz);
+      const ang = Math.atan2(dz, dx);
+      const starR = 6.6 + 1.9 * Math.cos(11 * ang);
+      if (dist <= starR) {
+        const isWall = dist >= starR - 1.5;
+        if (isWall) {
+          for (let y = baseY + 1; y <= baseY + 4; y++) {
+            grid.set(cx + dx, y, cz + dz, y === baseY + 4 ? C.GRANITE_LIGHT : C.GRANITE_BRIDGE);
+          }
+        } else {
+          grid.set(cx + dx, baseY + 1, cz + dz, C.PLAZA_TILE);
+          grid.set(cx + dx, baseY + 2, cz + dz, C.GRANITE_DARK);
+        }
+      }
+    }
+  }
+
+  // Stepped classical stone pedestal (Y = baseY+3 .. baseY+14)
+  for (let y = baseY + 3; y <= baseY + 6; y++) {
+    for (let dz = -3; dz <= 3; dz++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        grid.set(cx + dx, y, cz + dz, y === baseY + 6 ? C.LIMESTONE_PALE : C.GRANITE_BRIDGE);
+      }
+    }
+  }
+  for (let y = baseY + 7; y <= baseY + 13; y++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const isCorner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+        let id = isCorner ? C.LIMESTONE_PALE : C.LIMESTONE;
+        if (y === baseY + 13) id = C.LIMESTONE_PALE;
+        else if (y === baseY + 11 && !isCorner) id = C.GRANITE_DARK; // colonnade niche
+        grid.set(cx + dx, y, cz + dz, id);
+      }
+    }
+  }
+  // Subtle warm uplight blocks on pedestal terrace corners
+  grid.set(cx - 3, baseY + 7, cz + 3, C.BRIDGE_LAMP);
+  grid.set(cx + 3, baseY + 7, cz + 3, C.BRIDGE_LAMP);
+  grid.set(cx - 3, baseY + 7, cz - 3, C.BRIDGE_LAMP);
+  grid.set(cx + 3, baseY + 7, cz - 3, C.BRIDGE_LAMP);
+
+  // Small harbor promenade trees around Liberty Island perimeter
+  const treeCoords = [[-7, -5], [6, -6], [7, 2], [-7, 5]];
+  treeCoords.forEach(([ox, oz], idx) => {
+    placeVoxelTree(grid, cx + ox, cz + oz, baseY, 1, 500 + idx, false);
+  });
+}
+
+// High-detail sculpted sub-voxel Statue of Liberty (0.5-unit voxels!)
+// Angled slightly southeast-south so face, 7-ray crown, tablet, and raised torch
+// read clearly from the primary harbor camera orbit.
+function buildStatueOfLibertyMesh() {
+  const sg = new VoxelGrid(-14, 14, 0, 52, -14, 14);
+
+  // Helper to paint oxidized copper with sculptural highlight/shadow tones
+  const setCopper = (x, y, z, shade = 0) => {
+    const id = shade > 0 ? C.COPPER_LIGHT : (shade < 0 ? C.COPPER_DARK : C.COPPER_MAIN);
+    sg.set(x, y, z, id);
+  };
+
+  // 1. Plinth top (y = 0..2)
+  sg.fillBox(-4, 0, -4, 4, 1, 4, C.LIMESTONE_PALE);
+
+  // 2. Sculpted flowing robe (y = 2..26) with draped folds and waist taper
+  for (let y = 2; y <= 26; y++) {
+    const u = (y - 2) / 24; // 0 = hem, 1 = shoulders
+    // Broad flaring hem -> slender waist at u=0.68 -> broad shoulders at u=0.95
+    let rx, rz;
+    if (u < 0.68) {
+      const k = u / 0.68;
+      rx = lerp(4.4, 2.5, k);
+      rz = lerp(3.9, 2.2, k);
+    } else {
+      const k = (u - 0.68) / 0.32;
+      rx = lerp(2.5, 3.6, k);
+      rz = lerp(2.2, 2.4, k);
+    }
+    for (let z = -5; z <= 5; z++) {
+      for (let x = -5; x <= 5; x++) {
+        // Diagonal toga folds across torso/skirt
+        const fold = Math.sin(x * 1.15 + y * 0.35 + z * 0.7) * 0.38;
+        const d = (x * x) / (rx * rx) + (z * z) / (rz * rz);
+        if (d <= 1.0 + fold * 0.16) {
+          const shade = fold > 0.18 ? 1 : (fold < -0.18 ? -1 : 0);
+          setCopper(x, y, z, shade);
+        }
+      }
+    }
+  }
+
+  // Draped shoulder sash (diagonal fold across front +Z)
+  for (let i = -3; i <= 3; i++) {
+    setCopper(i, 21 + Math.round(i * 0.6), 3, 1);
+    setCopper(i, 20 + Math.round(i * 0.6), 3, 1);
+  }
+
+  // 3. Neck & Head (facing +Z toward harbor camera!)
+  sg.fillBox(-1, 27, -1, 1, 28, 1, C.COPPER_DARK); // Neck
+  for (let y = 29; y <= 34; y++) {
+    for (let z = -2; z <= 2; z++) {
+      for (let x = -2; x <= 2; x++) {
+        if (x * x + z * z <= 5.2) {
+          setCopper(x, y, z, z > 0 ? 1 : 0);
+        }
+      }
+    }
+  }
+  // Sculpted classical face on +Z side (brow ridge, nose bridge, cheek highlights — no blocky dark eyes)
+  setCopper(0, 31, 3, 1);   // classical nose bridge
+  setCopper(-1, 33, 2, 1);  // brow ridge
+  setCopper(0, 33, 2, 1);
+  setCopper(1, 33, 2, 1);
+  setCopper(0, 29, 2, 1);   // chin
+  setCopper(-2, 30, 1, -1); // sculpted hair waves
+  setCopper(2, 30, 1, -1);
+  setCopper(-2, 31, 0, -1);
+  setCopper(2, 31, 0, -1);
+
+  // 4. Iconic 7-Ray Crown (fanning clearly above brow so all 7 spikes read!)
+  // Crown band
+  for (let x = -2; x <= 2; x++) {
+    setCopper(x, 34, 2, 1);
+    setCopper(x, 34, 1, 1);
+  }
+  const rayAngles = [-72, -48, -24, 0, 24, 48, 72];
+  for (const deg of rayAngles) {
+    const rad = (deg * Math.PI) / 180;
+    const dx = Math.sin(rad);
+    const dy = Math.cos(rad);
+    for (let step = 1; step <= 5; step++) {
+      const rx = Math.round(dx * (1.8 + step * 1.15));
+      const ry = Math.round(33.5 + dy * (1.4 + step * 1.15));
+      const rz = step <= 2 ? 2 : 1;
+      setCopper(rx, ry, rz, 1);
+    }
+  }
+
+  // 5. Left Arm (at +X when facing +Z) cradling the rectangular Tablet
+  for (let y = 19; y <= 25; y++) {
+    setCopper(4, y, 1, 0);
+    setCopper(4, y, 2, 1);
+  }
+  // Sculpted Tablet held at slight angle against left side (+X, +Z)
+  for (let dy = 0; dy <= 7; dy++) {
+    for (let dw = 0; dw <= 3; dw++) {
+      const tx = 4 + Math.round(dw * 0.7);
+      const ty = 19 + dy;
+      const tz = 2 + Math.round((3 - dw) * 0.45);
+      setCopper(tx, ty, tz, dw === 0 || dw === 3 || dy === 0 || dy === 7 ? 1 : -1);
+    }
+  }
+
+  // 6. Right Arm (at -X when facing +Z) raised high holding the Lit Torch!
+  // Upper arm & forearm ascending from shoulder (-3, 25, 0) up to (-5, 42, 1)
+  for (let step = 0; step <= 18; step++) {
+    const u = step / 18;
+    const ax = Math.round(lerp(-3.2, -5.2, u));
+    const ay = Math.round(lerp(25, 42, u));
+    const az = Math.round(lerp(0, 1.2, u));
+    setCopper(ax, ay, az, 1);
+    setCopper(ax + 1, ay, az, 0);
+    if (step < 10) setCopper(ax, ay, az - 1, -1); // sleeve drapery
+  }
+
+  // Torch handle, viewing balcony & glowing golden flame (y = 42..50)
+  const tx = -5, tz = 1;
+  for (let y = 42; y <= 44; y++) {
+    sg.set(tx, y, tz, C.COPPER_DARK);
+  }
+  // Torch gallery collar
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      sg.set(tx + dx, 45, tz + dz, C.GOLD_TORCH);
+    }
+  }
+  // Bright golden-amber torch flame (blooming beacon!)
+  sg.set(tx, 46, tz, C.TORCH_FLAME);
+  sg.set(tx - 1, 46, tz, C.TORCH_FLAME);
+  sg.set(tx + 1, 46, tz, C.TORCH_FLAME);
+  sg.set(tx, 46, tz - 1, C.TORCH_FLAME);
+  sg.set(tx, 46, tz + 1, C.TORCH_FLAME);
+  sg.set(tx, 47, tz, C.TORCH_FLAME);
+  sg.set(tx, 48, tz, C.TORCH_FLAME);
+  sg.set(tx, 49, tz, C.TORCH_FLAME);
+
+  const built = sg.buildMeshes();
+  const group = new THREE.Group();
+  group.add(built.matteMesh, built.glassMesh, built.emissiveMesh);
+
+  // Scale 0.52 so total height is ~26 world voxels above pedestal (torch reaches Y ≈ 44!)
+  group.scale.setScalar(0.52);
+  group.position.set(LIBERTY_POS.x + 0.5, STREET_Y + 14.0, LIBERTY_POS.z + 0.5);
+  // Angle slightly east-southeast (0.36 rad) so face, torch arm (-X), and tablet (+X)
+  // open squarely toward the harbor camera!
+  group.rotation.y = 0.36;
+
+  return {
+    group,
+    torchWorldPos: new THREE.Vector3(
+      LIBERTY_POS.x + 0.5 + (-5 * Math.cos(0.36) + 1 * Math.sin(0.36)) * 0.52,
+      STREET_Y + 14.0 + 47.5 * 0.52,
+      LIBERTY_POS.z + 0.5 + (5 * Math.sin(0.36) + 1 * Math.cos(0.36)) * 0.52
+    ),
+  };
+}
+
+// ============================================================
+// 6. TIMES SQUARE (Broadway diagonal, TKTS red steps, pedestrian plaza,
+//    glowing stacked billboards + dynamic animated LED screens)
+// ============================================================
+function buildTimesSquare(grid) {
+  const cx = TIMES_SQ_POS.x;
+  const cz = TIMES_SQ_POS.z;
+  const y0 = STREET_Y;
+
+  // Carve Broadway's diagonal pedestrian plaza from (cx-4, cz-11) to (cx+4, cz+11)
+  for (let dz = -11; dz <= 11; dz++) {
+    const diagX = cx + Math.round(dz * 0.32);
+    for (let dx = -3; dx <= 3; dx++) {
+      const x = diagX + dx;
+      const z = cz + dz;
+      // Clear any pre-existing buildings in the plaza corridor
+      for (let y = y0 + 1; y <= y0 + 55; y++) grid.set(x, y, z, 0);
+      const isEdge = Math.abs(dx) === 3;
+      grid.set(x, y0, z, isEdge ? C.ASPHALT : C.PLAZA_TILE);
+    }
+  }
+
+  // Iconic TKTS glowing Red Steps rising toward the north (dz = -4..-1)
+  const stepBaseX = cx - 1;
+  const stepBaseZ = cz - 1;
+  for (let row = 0; row < 4; row++) {
+    for (let w = -2; w <= 2; w++) {
+      for (let h = 1; h <= row + 1; h++) {
+        grid.set(stepBaseX + w, y0 + h, stepBaseZ - row, C.RED_STEPS);
+      }
+    }
+  }
+  // Glowing glass booth behind TKTS steps
+  for (let w = -2; w <= 2; w++) {
+    grid.set(stepBaseX + w, y0 + 5, stepBaseZ - 4, C.BILL_WHITE);
+  }
+
+  // Towering billboard-wrapped Times Square buildings flanking the bowtie plaza
+  // Only the plaza-facing inner walls carry colored billboards; outer sides stay architectural!
+  const buildBillTower = (bx, bz, rx, rz, h, seed, billFace) => {
+    const billColors = [C.BILL_CYAN, C.BILL_MAGENTA, C.BILL_GOLD, C.BILL_RED, C.BILL_WHITE];
+    for (let y = y0 + 1; y <= y0 + h; y++) {
+      for (let dz = -rz; dz <= rz; dz++) {
+        for (let dx = -rx; dx <= rx; dx++) {
+          const onX = Math.abs(dx) === rx;
+          const onZ = Math.abs(dz) === rz;
+          if (!onX && !onZ && y < y0 + h) continue;
+          let id = C.CONCRETE_DARK;
+          const facesPlaza =
+            (billFace === 'E' && dx === rx) ||
+            (billFace === 'W' && dx === -rx) ||
+            (billFace === 'N' && dz === -rz) ||
+            (billFace === 'S' && dz === rz) ||
+            (billFace === 'NS' && onZ);
+          if (facesPlaza && y >= y0 + 3 && y <= y0 + Math.min(h - 3, 18)) {
+            const panelRow = Math.floor((y - y0) / 4);
+            const isBorder = (y - y0) % 4 === 0 || (onX && onZ);
+            if (!isBorder) {
+              const ci = Math.floor(hash3(bx + panelRow * 3, seed, bz + (onX ? 1 : 2)) * billColors.length);
+              id = billColors[ci];
+            }
+          } else if (y < y0 + h && (y % 2 === 0) && !(onX && onZ) && hash3(bx + dx, y, bz + dz) < 0.42) {
+            id = C.WIN_WARM;
+          }
+          grid.set(bx + dx, y, bz + dz, id);
+        }
+      }
+    }
+  };
+
+  // One Times Square (southern apex anchor)
+  buildBillTower(cx + 3, cz + 11, 2, 2, 26, 11, 'NS');
+  // West Broadway billboard towers (billboards face east into Times Square plaza)
+  buildBillTower(cx - 6, cz - 4, 2, 4, 30, 23, 'E');
+  buildBillTower(cx - 5, cz + 5, 2, 3, 24, 37, 'E');
+  // East Broadway billboard towers (billboards face west into Times Square plaza)
+  buildBillTower(cx + 5, cz - 6, 2, 3, 28, 49, 'W');
+  buildBillTower(cx + 6, cz + 3, 2, 3, 22, 61, 'W');
+}
+
+// Animated glowing LED billboards facing Times Square (deterministic 12s cycle)
+function buildTimesSquareScreens() {
+  const group = new THREE.Group();
+  const cx = TIMES_SQ_POS.x;
+  const cz = TIMES_SQ_POS.z;
+  const y0 = STREET_Y;
+
+  const screens = [];
+  const specs = [
+    { x: cx + 3.0, y: y0 + 16, z: cz + 13.65, w: 4.4, h: 11.0, ry: 0,           palette: ['#ff2e88', '#30e8ff', '#ffd54a', '#ffffff'] },
+    { x: cx - 3.35, y: y0 + 14, z: cz - 3.5,  w: 6.4, h: 9.0,  ry: Math.PI / 2, palette: ['#30e8ff', '#8b5cff', '#ff4757', '#ffe066'] },
+    { x: cx + 2.35, y: y0 + 13, z: cz - 5.5,  w: 5.4, h: 8.5,  ry: -Math.PI / 2,palette: ['#ffd54a', '#ff5e3a', '#30e8ff', '#ff2e88'] },
+    { x: cx - 2.35, y: y0 + 12, z: cz + 5.2,  w: 4.8, h: 7.5,  ry: Math.PI / 2, palette: ['#00f5a0', '#30e8ff', '#ff2e88', '#ffffff'] },
+  ];
+
+  specs.forEach((sp, idx) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      toneMapped: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(sp.w, sp.h), mat);
+    mesh.position.set(sp.x, sp.y, sp.z);
+    mesh.rotation.y = sp.ry;
+    group.add(mesh);
+    screens.push({ ctx, tex, palette: sp.palette, idx });
+  });
+
+  function update(t) {
+    const u = ((t % 12) + 12) % 12 / 12; // 0..1 exact periodic
+    for (const sc of screens) {
+      const { ctx, tex, palette, idx } = sc;
+      const phase = (u * 2 + idx * 0.25) % 1; // 2 cycles per 12s
+      const cIdx = Math.floor(phase * palette.length) % palette.length;
+      const cNext = (cIdx + 1) % palette.length;
+
+      // Crisp pixel-art Times Square graphic composition
+      ctx.fillStyle = '#0c1022';
+      ctx.fillRect(0, 0, 64, 96);
+
+      // Animated diagonal color stripes / blocks
+      const shift = Math.floor(u * 96);
+      ctx.fillStyle = palette[cIdx];
+      ctx.fillRect(4, 6, 56, 28);
+
+      ctx.fillStyle = palette[cNext];
+      ctx.fillRect(4, 38, 56, 22);
+
+      // Scrolling ticker band
+      ctx.fillStyle = '#ffffff';
+      for (let b = 0; b < 5; b++) {
+        const bx = ((b * 18 + shift * 2) % 80) - 10;
+        ctx.fillRect(bx, 66, 11, 6);
+      }
+
+      // Graphic bars / accent blocks
+      ctx.fillStyle = palette[(cIdx + 2) % palette.length];
+      ctx.fillRect(6, 76, 36, 14);
+      ctx.fillStyle = '#0c1022';
+      ctx.fillRect(10, 12, 22, 6);
+      ctx.fillRect(10, 22, 34, 4);
+      ctx.fillRect(12, 44, 40, 8);
+
+      tex.needsUpdate = true;
+    }
+  }
+
+  update(0);
+  return { group, update };
+}
+
+// ============================================================
+// 7. CENTRAL PARK & BOW BRIDGE
+//    Elongated footprint, layered fall foliage, curving paths,
+//    winding lake, and pale arch of Bow Bridge
+// ============================================================
+function buildCentralPark(grid) {
+  const { x0, x1, z0, z1 } = CPARK_BOUNDS;
+  const y0 = STREET_Y;
+
+  // Perimeter stone wall + lush grass/meadow floor
+  for (let z = z0; z <= z1; z++) {
+    for (let x = x0; x <= x1; x++) {
+      // Clear any stray blocks above street
+      for (let y = y0 + 1; y <= y0 + 30; y++) grid.set(x, y, z, 0);
+
+      const onWall = x === x0 || x === x1 || z === z0 || z === z1;
+      if (onWall) {
+        grid.set(x, y0, z, C.SIDEWALK);
+        if ((x + z) % 7 !== 0) grid.set(x, y0 + 1, z, C.GRANITE_DARK);
+        continue;
+      }
+
+      // Gently undulating park grass colors
+      const h = hash2(x * 3, z * 5);
+      grid.set(x, y0, z, h < 0.35 ? C.GRASS_DARK : (h < 0.78 ? C.GRASS_MID : C.GRASS_OLIVE));
+    }
+  }
+
+  // Winding Lake around Bow Bridge (z = -77 .. -65)
+  const lakeCells = [];
+  for (let z = -78; z <= -64; z++) {
+    const centerX = -3.5 + Math.sin((z + 71) * 0.32) * 3.8;
+    const halfW = (Math.abs(z - BOW_BRIDGE.z) <= 2) ? 2.8 : (4.8 - Math.abs(z + 71) * 0.25);
+    for (let x = x0 + 2; x <= x1 - 2; x++) {
+      if (Math.abs(x - centerX) <= halfW) {
+        // Carve lake basin 1 voxel down so park water surface sits cleanly inside
+        grid.set(x, y0, z, 0);
+        grid.set(x, y0 - 1, z, C.SCHIST_DARK);
+        lakeCells.push([x, z]);
+      }
+    }
+  }
+
+  // Curving pedestrian paths + low warm park lanterns
+  const isPath = new Set();
+  for (let z = z0 + 2; z <= z1 - 2; z++) {
+    const p1 = Math.round(-10 + Math.sin(z * 0.16) * 2.4);
+    const p2 = Math.round(5 + Math.cos(z * 0.14) * 2.4);
+    for (const px of [p1, p2]) {
+      if (grid.get(px, y0, z) !== 0) {
+        grid.set(px, y0, z, C.PARK_PATH);
+        isPath.add(`${px},${z}`);
+        if (z % 6 === 0 && px + 1 < x1 - 1 && grid.get(px + 1, y0, z) !== 0) {
+          grid.set(px + 1, y0 + 1, z, C.IRON_DARK);
+          grid.set(px + 1, y0 + 2, z, C.PARK_LAMP);
+        }
+      }
+    }
+  }
+  // Cross path leading to Bow Bridge
+  for (let x = x0 + 2; x <= x1 - 2; x++) {
+    const pz = BOW_BRIDGE.z;
+    if (grid.get(x, y0, pz) !== 0) {
+      grid.set(x, y0, pz, C.PARK_PATH);
+      isPath.add(`${x},${pz}`);
+    }
+  }
+
+  // Pale arch of Bow Bridge crossing the narrow waist of the lake at z = BOW_BRIDGE.z
+  const bbx = BOW_BRIDGE.x;
+  const bbz = BOW_BRIDGE.z;
+  for (let dx = -4; dx <= 4; dx++) {
+    const u = dx / 4; // -1..1
+    const archH = Math.round((1 - u * u) * 2.2);
+    const yDeck = y0 + archH;
+    // Pale cast-iron/limestone arch & side balustrades
+    grid.set(bbx + dx, yDeck, bbz, C.LIMESTONE_PALE);
+    if (Math.abs(dx) <= 3) {
+      grid.set(bbx + dx, yDeck + 1, bbz - 1, C.LIMESTONE_PALE);
+      grid.set(bbx + dx, yDeck + 1, bbz + 1, C.LIMESTONE_PALE);
+    }
+    if (Math.abs(dx) === 4) {
+      // Bridge abutments + warm end lanterns
+      grid.set(bbx + dx, y0 + 1, bbz - 1, C.LIMESTONE);
+      grid.set(bbx + dx, y0 + 1, bbz + 1, C.LIMESTONE);
+      grid.set(bbx + dx, y0 + 2, bbz - 1, C.PARK_LAMP);
+    }
+  }
+
+  // Layered autumn foliage trees across Central Park (leaving meadow glade & lake open)
+  let seed = 100;
+  for (let z = z0 + 2; z <= z1 - 2; z += 3) {
+    for (let x = x0 + 2; x <= x1 - 2; x += 3) {
+      seed++;
+      const ox = x + Math.round((hash2(x, z) - 0.5) * 1.6);
+      const oz = z + Math.round((hash2(z, x) - 0.5) * 1.6);
+      if (ox <= x0 + 1 || ox >= x1 - 1 || oz <= z0 + 1 || oz >= z1 - 1) continue;
+      if (grid.get(ox, y0, oz) === 0) continue; // in lake
+      if (isPath.has(`${ox},${oz}`)) continue;
+      // Leave open Sheep Meadow clearing in southern park
+      if (oz >= -62 && oz <= -58 && ox >= -7 && ox <= 2) continue;
+      // Leave clear sightline right next to Bow Bridge
+      if (Math.abs(ox - bbx) <= 5 && Math.abs(oz - bbz) <= 2) continue;
+
+      const rad = hash2(ox * 7, oz * 11) < 0.35 ? 2 : 1;
+      placeVoxelTree(grid, ox, oz, y0, rad, seed, true);
+    }
+  }
+
+  return lakeCells;
+}
+
+// ============================================================
+// 8. DUMBO & BROOKLYN WATERFRONT
+//    Historic brick warehouses, cobbled DUMBO street, waterfront park
+// ============================================================
+function buildDumboWaterfront(grid) {
+  const y0 = STREET_Y;
+
+  // Brooklyn Bridge Park (waterfront greenery along west bank of Brooklyn near the bridge)
+  for (let z = -10; z <= 42; z++) {
+    const westEdge = Math.round(bkWest(z));
+    for (let x = westEdge + 1; x <= westEdge + 6; x++) {
+      if (Math.abs(z - BRIDGE_Z) <= 5) continue; // bridge anchorage zone
+      const isWalk = x === westEdge + 1 || x === westEdge + 2;
+      grid.set(x, y0, z, isWalk ? C.PARK_PATH : (hash2(x, z) < 0.5 ? C.GRASS_MID : C.GRASS_DARK));
+      if (isWalk && x === westEdge + 1 && z % 7 === 0) {
+        grid.set(x, y0 + 1, z, C.IRON_DARK);
+        grid.set(x, y0 + 2, z, C.PARK_LAMP);
+      }
+      if (!isWalk && x === westEdge + 4 && z % 5 === 0) {
+        placeVoxelTree(grid, x, z, y0, 1, 900 + z * 3, true);
+      }
+    }
+  }
+
+  // Cobbled DUMBO street (iconic Washington St running north-south parallel to bank, plus cross street)
+  const cobbleX = 56;
+  for (let z = -6; z <= 36; z++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      grid.set(cobbleX + dx, y0, z, (xPlusZParity(cobbleX + dx, z)) ? C.COBBLE_LIGHT : C.COBBLE_DARK);
+    }
+  }
+  for (let x = 50; x <= 71; x++) {
+    for (let dz = -1; dz <= 1; dz++) {
+      grid.set(x, y0, 10 + dz, xPlusZParity(x, 10 + dz) ? C.COBBLE_LIGHT : C.COBBLE_DARK);
+      grid.set(x, y0, 27 + dz, xPlusZParity(x, 27 + dz) ? C.COBBLE_LIGHT : C.COBBLE_DARK);
+    }
+  }
+
+  // Historic DUMBO brick warehouses (Empire Stores, Tobacco Warehouse, Dumbo loft blocks)
+  const warehouses = [
+    { x0: 50, z0: -2, x1: 54, z1: 8,  h: 11, col: C.BRICK_RED },
+    { x0: 58, z0: -4, x1: 66, z1: 8,  h: 15, col: C.BRICK_BROWN },
+    { x0: 67, z0: -2, x1: 72, z1: 8,  h: 12, col: C.BRICK_RED },
+    { x0: 58, z0: 12, x1: 65, z1: 24, h: 17, col: C.BRICK_RED },
+    { x0: 66, z0: 13, x1: 73, z1: 24, h: 14, col: C.BRICK_TAN },
+    { x0: 51, z0: 29, x1: 55, z1: 38, h: 10, col: C.BRICK_BROWN },
+    { x0: 58, z0: 29, x1: 66, z1: 39, h: 14, col: C.BRICK_RED },
+    { x0: 67, z0: 29, x1: 71, z1: 36, h: 11, col: C.BRICK_BROWN },
+  ];
+
+  for (const w of warehouses) {
+    // Check footprint stays inside Brooklyn land
+    for (let y = y0 + 1; y <= y0 + w.h; y++) {
+      for (let z = w.z0; z <= w.z1; z++) {
+        if (z < -14 || z > 44) continue;
+        const maxE = Math.round(bkEast(z)) - 1;
+        for (let x = w.x0; x <= Math.min(w.x1, maxE); x++) {
+          const onX = x === w.x0 || x === Math.min(w.x1, maxE);
+          const onZ = z === w.z0 || z === w.z1;
+          if (!onX && !onZ && y < y0 + w.h) continue;
+          let id = w.col;
+          if (y === y0 + w.h) {
+            id = (onX || onZ) ? C.GRANITE_LIGHT : C.ROOF_TAR; // brick parapet + tar roof
+          } else if (y > y0 + 1 && (y - y0) % 3 !== 0 && ((x + z) % 2 === 0) && !(onX && onZ)) {
+            const h = hash3(x, y, z);
+            id = h < 0.48 ? (h < 0.28 ? C.WIN_WARM : C.WIN_AMBER) : C.GLASS_DARK;
+          }
+          grid.set(x, y, z, id);
+        }
+      }
+    }
+    // Classic NYC wooden water tower on warehouse roof
+    const wx = Math.round((w.x0 + w.x1) * 0.5);
+    const wz = Math.round((w.z0 + w.z1) * 0.5);
+    if (w.h >= 12) {
+      addWaterTower(grid, wx, y0 + w.h + 1, wz);
+    }
+  }
+}
+
+function xPlusZParity(x, z) {
+  return ((x * 3 + z * 5) & 1) === 0;
+}
+
+function addWaterTower(grid, x, y, z) {
+  grid.set(x, y, z, C.IRON_DARK);
+  grid.set(x, y + 1, z, C.WATER_TOWER);
+  grid.set(x, y + 2, z, C.WATER_TOWER);
+  grid.set(x, y + 3, z, C.ROOF_TAR);
+}
+
+// ---------------- city.js ----------------
+// ============================================================
+// NYC Urban Fabric:
+//  - Manhattan avenues & cross-streets grid + Battery Park
+//  - Financial District towers (giving One WTC clear breathing room)
+//  - Mid-rise valley (SoHo / TriBeCa / Chelsea) so Lower Manhattan
+//    and Midtown silhouettes read with deep separation
+//  - Midtown grid around Empire State, Chrysler & Times Square
+//  - Upper West & Upper East Side blocks flanking Central Park
+//  - Rooftop water towers, vents, fire escapes, warm lit windows
+// ============================================================
+
+
+
+
+// Avenue X positions & Street Z positions (exported so traffic aligns with roads!)
+const AVENUES = [-20, -12, -4, 4, 12];
+const STREETS = [-86, -74, -62, -52, -44, -32, -22, -12, -2, 8, 18, 28];
+
+function buildCityFabric(grid) {
+  const y0 = STREET_Y;
+  const steamVents = []; // coordinates for rooftop steam animations
+
+  // 1. Lay Manhattan street grid (asphalt, sidewalks, crosswalk stripes)
+  for (let z = -91; z <= 41; z++) {
+    const w = Math.ceil(manWest(z)) + 1;
+    const e = Math.floor(manEast(z)) - 1;
+    for (let x = w; x <= e; x++) {
+      if (inCentralPark(x, z)) continue;
+      if (inBatteryPark(x, z)) {
+        const isWalk = (x + z) % 8 === 0 || z === 32;
+        grid.set(x, y0, z, isWalk ? C.PARK_PATH : (hash2(x, z) < 0.5 ? C.GRASS_MID : C.GRASS_DARK));
+        continue;
+      }
+      const isAve = AVENUES.some((ax) => Math.abs(x - ax) <= 1);
+      const isStr = STREETS.some((sz) => Math.abs(z - sz) <= 1);
+      if (isAve || isStr) {
+        const isCenterMark = (isAve && AVENUES.includes(x) && z % 4 === 0) ||
+                             (isStr && STREETS.includes(z) && x % 4 === 0);
+        grid.set(x, y0, z, isCenterMark ? C.ASPHALT_MARK : C.ASPHALT);
+      } else {
+        grid.set(x, y0, z, C.SIDEWALK);
+      }
+    }
+  }
+
+  // Battery Park trees & waterfront pavilion at the southern tip of Manhattan
+  for (let z = 33; z <= 40; z += 3) {
+    const w = Math.ceil(manWest(z)) + 2;
+    const e = Math.floor(manEast(z)) - 2;
+    for (let x = w; x <= e; x += 3) {
+      if (hash2(x * 5, z * 7) < 0.6) {
+        placeVoxelTree(grid, x, z, y0, 1, 700 + x * 13 + z, true);
+      }
+    }
+  }
+  // Castle Clinton subtle stone ring in Battery Park
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      const d = Math.hypot(dx, dz);
+      if (d >= 1.5 && d <= 2.4) {
+        grid.set(-6 + dx, y0 + 1, 36 + dz, C.BRICK_BROWN);
+        grid.set(-6 + dx, y0 + 2, 36 + dz, C.BRICK_RED);
+      }
+    }
+  }
+
+  // 2. Define exclusion zones around hero landmarks so their silhouettes breathe cleanly
+  const isReserved = (x0, z0, x1, z1) => {
+    const cx = (x0 + x1) * 0.5;
+    const cz = (z0 + z1) * 0.5;
+    // Central Park
+    if (inCentralPark(x0, z0) || inCentralPark(x1, z1) || inCentralPark(cx, cz)) return true;
+    // Battery Park
+    if (cz >= 31) return true;
+    // One WTC exclusion
+    if (Math.abs(cx - OWTC_POS.x) < 7.5 && Math.abs(cz - OWTC_POS.z) < 7.5) return true;
+    // Empire State Building exclusion (extra breathing space!)
+    if (Math.abs(cx - ESB_POS.x) < 8.5 && Math.abs(cz - ESB_POS.z) < 8.0) return true;
+    // Chrysler Building exclusion (keep crown unobstructed!)
+    if (Math.abs(cx - CHRYSLER_POS.x) < 7.2 && Math.abs(cz - CHRYSLER_POS.z) < 7.2) return true;
+    // Times Square plaza exclusion
+    if (Math.abs(cx - TIMES_SQ_POS.x) < 7.5 && Math.abs(cz - TIMES_SQ_POS.z) < 12.5) return true;
+    // Brooklyn Bridge Manhattan approach ramp exclusion
+    if (cx >= BRIDGE_X0 - 7 && Math.abs(cz - BRIDGE_Z) < 6) return true;
+    return false;
+  };
+
+  // 3. Populate city blocks between avenues and streets
+  const aveBounds = [-26, ...AVENUES, 21];
+  const strBounds = [-90, ...STREETS, 32];
+
+  const facadeStyles = [
+    { wall: C.BRICK_RED,      trim: C.LIMESTONE_DARK, glass: false },
+    { wall: C.BRICK_BROWN,    trim: C.CONCRETE_WARM,  glass: false },
+    { wall: C.BRICK_TAN,      trim: C.LIMESTONE,      glass: false },
+    { wall: C.LIMESTONE,      trim: C.LIMESTONE_PALE, glass: false },
+    { wall: C.CONCRETE_MID,   trim: C.CONCRETE_DARK,  glass: false },
+    { wall: C.CONCRETE_WARM,  trim: C.LIMESTONE_DARK, glass: false },
+    { wall: C.GLASS_DARK,     trim: C.GLASS_STEEL,    glass: true  },
+    { wall: C.GLASS_BLUE,     trim: C.GLASS_ICE,      glass: true  },
+  ];
+
+  for (let si = 0; si < strBounds.length - 1; si++) {
+    const bz0 = strBounds[si] + 2;
+    const bz1 = strBounds[si + 1] - 2;
+    if (bz1 - bz0 < 2) continue;
+
+    for (let ai = 0; ai < aveBounds.length - 1; ai++) {
+      const bx0 = aveBounds[ai] + 2;
+      const bx1 = aveBounds[ai + 1] - 2;
+      if (bx1 - bx0 < 2) continue;
+
+      // Split wider blocks into 2 buildings for fine NYC lot rhythm
+      const subLots = [];
+      if (bz1 - bz0 >= 7) {
+        const mz = Math.floor((bz0 + bz1) * 0.5);
+        subLots.push([bx0, bz0, bx1, mz - 1], [bx0, mz + 1, bx1, bz1]);
+      } else {
+        subLots.push([bx0, bz0, bx1, bz1]);
+      }
+
+      for (const [lx0, lz0, lx1, lz1] of subLots) {
+        const cz = (lz0 + lz1) * 0.5;
+        const mw = Math.ceil(manWest(cz)) + 2;
+        const me = Math.floor(manEast(cz)) - 2;
+        const x0 = Math.max(lx0, mw);
+        const x1 = Math.min(lx1, me);
+        if (x1 - x0 < 2) continue;
+        if (isReserved(x0, lz0, x1, lz1)) continue;
+
+        const cx = (x0 + x1) * 0.5;
+        const r = hash2(x0 * 13 + lz0, x1 * 7 + lz1 * 19);
+
+        // Density & height profile across Manhattan:
+        //  - Financial District (z ∈ [6, 30]): tall clustered towers, but capped well below One WTC (84)
+        //  - Midtown South / SoHo valley (z ∈ [-22, 6]): low-to-mid-rise (9..20) -> creates visual depth!
+        //  - Midtown (z ∈ [-54, -22]): taller towers (20..46), leaving gaps & lower roofs near ESB/Chrysler
+        //  - Upper West / Upper East (z < -54): classic residential mid-rise (10..22) framing Central Park
+        let minH, maxH, glassChance;
+        if (cz >= 6) {
+          // Financial District
+          const distOWTC = Math.hypot(cx - OWTC_POS.x, cz - OWTC_POS.z);
+          if (distOWTC < 11) {
+            minH = 14; maxH = 26; glassChance = 0.5;
+          } else {
+            minH = 16; maxH = 40; glassChance = 0.6;
+          }
+        } else if (cz >= -22) {
+          // Mid-rise valley (SoHo / TriBeCa / Greenwich / Flatiron)
+          minH = 8; maxH = 18; glassChance = 0.12;
+        } else if (cz >= -54) {
+          // Midtown
+          const dESB = Math.hypot(cx - ESB_POS.x, cz - ESB_POS.z);
+          const dChr = Math.hypot(cx - CHRYSLER_POS.x, cz - CHRYSLER_POS.z);
+          if (dESB < 13 || dChr < 11) {
+            // Keep immediate neighbors lower so ESB & Chrysler read cleanly
+            minH = 14; maxH = 28; glassChance = 0.35;
+          } else {
+            minH = 20; maxH = 44; glassChance = 0.55;
+          }
+        } else {
+          // Upper West / Upper East Side flanking Central Park
+          minH = 10; maxH = 21; glassChance = 0.15;
+        }
+
+        // Occasional pocket plaza / gap so skyline breathes
+        if (r < 0.06) continue;
+
+        const h = Math.round(minH + hash2(x0 * 31, lz0 * 17) * (maxH - minH));
+        const isGlass = hash2(x0 * 5, lz0 * 29) < glassChance;
+        const stylePool = isGlass ? facadeStyles.slice(6) : facadeStyles.slice(0, 6);
+        const st = stylePool[Math.floor(hash2(x0 * 11, lz0 * 23) * stylePool.length)];
+        const litProb = 0.32 + hash2(x0 * 3, lz0 * 13) * 0.28;
+
+        buildBuilding(grid, x0, lz0, x1, lz1, y0, h, st, litProb, steamVents);
+      }
+    }
+  }
+
+  return { steamVents };
+}
+
+function buildBuilding(grid, x0, z0, x1, z1, y0, h, style, litProb, steamVents) {
+  const w = x1 - x0 + 1;
+  const d = z1 - z0 + 1;
+  // Optional setback for taller buildings
+  const hasSetback = h >= 24 && w >= 4 && d >= 4;
+  const setY = hasSetback ? Math.round(h * 0.68) : h;
+
+  for (let dy = 1; dy <= h; dy++) {
+    const y = y0 + dy;
+    const inset = dy > setY ? 1 : 0;
+    const ax = x0 + inset;
+    const bx = x1 - inset;
+    const az = z0 + inset;
+    const bz = z1 - inset;
+    if (ax > bx || az > bz) break;
+
+    const isRoof = dy === h || dy === setY;
+
+    for (let z = az; z <= bz; z++) {
+      for (let x = ax; x <= bx; x++) {
+        const onX = x === ax || x === bx;
+        const onZ = z === az || z === bz;
+        if (!onX && !onZ && !isRoof) continue;
+
+        let id = style.wall;
+        if (dy === h) {
+          id = (onX || onZ) ? style.trim : C.ROOF_TAR;
+        } else if (dy === 1) {
+          // Ground floor storefront warm glow
+          id = ((x + z) % 2 === 0 && hash3(x, y, z) < 0.6) ? C.WIN_AMBER : C.CONCRETE_DARK;
+        } else if (!(onX && onZ)) {
+          // Windows on upper floors
+          const winRow = style.glass ? true : (dy % 2 === 0);
+          const winCol = style.glass ? ((x + z) % 2 === 0) : ((onX ? (z - az) : (x - ax)) % 2 === 1);
+          if (winRow && winCol) {
+            const rnd = hash3(x * 3, y * 5, z * 7);
+            if (rnd < litProb) {
+              id = style.glass
+                ? (rnd < litProb * 0.45 ? C.WIN_COOL : C.WIN_CREAM)
+                : (rnd < litProb * 0.60 ? C.WIN_WARM : C.WIN_AMBER);
+            } else {
+              id = C.GLASS_DARK;
+            }
+          }
+        } else {
+          id = style.trim;
+        }
+        grid.set(x, y, z, id);
+      }
+    }
+  }
+
+  // Fire escapes on mid-rise brick buildings (dark iron balconies on south/side facade)
+  if (!style.glass && h >= 9 && h <= 20 && hash2(x0 * 7, z0 * 11) < 0.45) {
+    const fx = Math.floor((x0 + x1) * 0.5);
+    const fz = z1 + 1;
+    if (grid.get(fx, y0 + 2, fz) === 0) {
+      for (let dy = 3; dy <= h - 2; dy += 3) {
+        grid.setIfEmpty(fx, y0 + dy, fz, C.IRON_DARK);
+        if (fx + 1 <= x1) grid.setIfEmpty(fx + 1, y0 + dy, fz, C.IRON_DARK);
+      }
+    }
+  }
+
+  // Rooftop details: water towers, HVAC vents, and steam vent coordinates
+  const roofY = y0 + h + 1;
+  const rx = Math.round((x0 + x1) * 0.5);
+  const rz = Math.round((z0 + z1) * 0.5);
+  const roofRoll = hash2(x0 * 17, z0 * 23);
+  if (!style.glass && roofRoll < 0.34) {
+    addWaterTower(grid, rx, roofY, rz);
+  } else if (roofRoll < 0.72) {
+    // Mechanical penthouse / HVAC vent
+    grid.set(rx, roofY, rz, C.CONCRETE_DARK);
+    if (rx + 1 <= x1 - 1) grid.set(rx + 1, roofY, rz, C.CONCRETE_MID);
+    if (roofRoll > 0.54 && steamVents.length < 22) {
+      steamVents.push({ x: rx + 0.5, y: roofY + 1.2, z: rz + 0.5, phase: hash2(rx, rz) });
+    }
+  } else if (h >= 30) {
+    // Subtle rooftop mast / warning beacon on select skyscrapers
+    grid.set(rx, roofY, rz, C.CHRYSLER_METAL);
+    grid.set(rx, roofY + 1, rz, C.CHRYSLER_METAL);
+    grid.set(rx, roofY + 2, rz, C.BEACON_RED);
+  }
+}
+
+// ---------------- water.js ----------------
+// ============================================================
+// Harbor Water (rich blue-hour waves, zero checkerboard, broken
+// colored city & boat reflections), Central Park Lake, Animated
+// Waterfall Ribbons, Spray & Rising Mist. Period = exact 12.0s.
+// ============================================================
+
+
+
+function buildWaterSystem(gridBounds, lakeCells) {
+  const group = new THREE.Group();
+
+  // ------------------------------------------------------------
+  // 1. Harbor & River surface mesh
+  // ------------------------------------------------------------
+  const pos = [];
+  const uvs = [];
+  const shoreArr = []; // x = shore foam, y = waterfall lip
+  const idx = [];
+
+  for (let z = gridBounds.minZ; z <= gridBounds.maxZ; z++) {
+    for (let x = gridBounds.minX; x <= gridBounds.maxX; x++) {
+      if (!isWater(regionAt(x, z))) continue;
+
+      let nearLand = 0;
+      let nearFall = 0;
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const r = regionAt(x + dx, z + dz);
+          const d = Math.hypot(dx, dz);
+          if (isLand(r) && d <= 2.1) nearLand = Math.max(nearLand, 1.0 - d / 2.4);
+          if (r === 0 && d <= 2.4) {
+            const isFallRim = (z > 45 && isFrontWaterfallX(x)) || Math.abs(x) > 48;
+            if (isFallRim) nearFall = Math.max(nearFall, 1.0 - d / 2.6);
+          }
+        }
+      }
+
+      const b = pos.length / 3;
+      const y = WATER_Y + 0.14;
+      pos.push(
+        x,     y, z,
+        x + 1, y, z,
+        x + 1, y, z + 1,
+        x,     y, z + 1
+      );
+      uvs.push(x, z, x + 1, z, x + 1, z + 1, x, z + 1);
+      for (let k = 0; k < 4; k++) shoreArr.push(nearLand, nearFall);
+      idx.push(b, b + 3, b + 2, b, b + 2, b + 1);
+    }
+  }
+
+  const waterGeo = new THREE.BufferGeometry();
+  waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  waterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  waterGeo.setAttribute('aShore', new THREE.Float32BufferAttribute(shoreArr, 2));
+  waterGeo.setIndex(idx);
+  waterGeo.computeVertexNormals();
+
+  const waterUniforms = {
+    uPhase: { value: 0 },
+    uBoat0: { value: new THREE.Vector3(0, 0, 50) },
+    uBoat1: { value: new THREE.Vector3(28, 0, 20) },
+    uCameraPos: { value: new THREE.Vector3(0, 80, 220) },
+  };
+
+  const waterMat = new THREE.ShaderMaterial({
+    uniforms: waterUniforms,
+    transparent: true,
+    depthWrite: true,
+    vertexShader: /* glsl */ `
+      attribute vec2 aShore;
+      uniform float uPhase;
+      varying vec3 vWorldPos;
+      varying vec2 vShore;
+
+      void main() {
+        vec3 p = position;
+        // Subtle organic multi-directional swell (strictly integer uPhase multipliers)
+        float swell =
+          sin(dot(p.xz, vec2(0.18, 0.27)) + uPhase * 1.0) * 0.12 +
+          sin(dot(p.xz, vec2(-0.31, 0.21)) + uPhase * 2.0) * 0.08 +
+          cos(dot(p.xz, vec2(0.42, -0.37)) - uPhase * 3.0) * 0.05;
+        p.y += swell * (1.0 - aShore.x * 0.6) * (1.0 - aShore.y * 0.5);
+        vShore = aShore;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uPhase;
+      uniform vec3 uBoat0;
+      uniform vec3 uBoat1;
+      uniform vec3 uCameraPos;
+      varying vec3 vWorldPos;
+      varying vec2 vShore;
+
+      // Smooth deterministic 2D noise (zero orthogonal checkerboard!)
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      // 5 non-orthogonal rotated wave trains (exact 12s periodicity)
+      float waveHeight(vec2 p, float ph) {
+        float w = 0.0;
+        w += sin(dot(p, vec2( 0.29,  0.41)) + ph * 2.0) * 0.34;
+        w += sin(dot(p, vec2(-0.53,  0.34)) + ph * 3.0) * 0.24;
+        w += sin(dot(p, vec2( 0.71, -0.62)) - ph * 4.0) * 0.16;
+        w += sin(dot(p, vec2(-0.22, -0.98)) + ph * 5.0) * 0.11;
+        w += sin(dot(p, vec2( 1.24,  0.83)) - ph * 6.0) * 0.07;
+        w += (vnoise(p * 0.32 + vec2(sin(ph) * 0.4, cos(ph) * 0.4)) - 0.5) * 0.35;
+        return w;
+      }
+
+      // Elongated shimmering city reflection broken horizontally by wave facets
+      vec3 brokenReflection(vec2 wp, vec2 src, vec3 col, float rx, float rz, float waveSlope) {
+        vec2 d = wp - src;
+        float dist2 = (d.x * d.x) / (rx * rx) + (d.y * d.y) / (rz * rz);
+        float env = exp(-dist2);
+        // Sharp glint bands broken by water chop
+        float streak = smoothstep(0.05, 0.78, waveSlope * 0.85 + 0.42);
+        return col * env * (0.25 + 1.05 * streak);
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float eps = 0.28;
+        float hC = waveHeight(p, uPhase);
+        float hX = waveHeight(p + vec2(eps, 0.0), uPhase);
+        float hZ = waveHeight(p + vec2(0.0, eps), uPhase);
+        vec3 N = normalize(vec3((hC - hX) * 0.52, 1.0, (hC - hZ) * 0.52));
+
+        vec3 V = normalize(uCameraPos - vWorldPos);
+        float ndv = max(dot(N, V), 0.0);
+        float fresnel = pow(1.0 - ndv, 3.4);
+        fresnel = clamp(fresnel * 0.78 + 0.08, 0.0, 1.0);
+
+        // Deep rich blue-hour harbor water
+        vec3 deepWater = vec3(0.018, 0.048, 0.112);
+        vec3 midWater  = vec3(0.036, 0.088, 0.185);
+        vec3 skyIndigo = vec3(0.085, 0.165, 0.345);
+        vec3 skyPeach  = vec3(0.920, 0.500, 0.310);
+
+        vec3 R = reflect(-V, N);
+        float azSunset = smoothstep(-0.25, 0.88, -R.x * 0.72 - R.z * 0.38);
+        float horizBand = pow(max(0.0, 1.0 - abs(R.y) * 2.4), 2.2);
+        vec3 skyRefl = mix(skyIndigo, skyPeach, horizBand * azSunset * 0.58);
+
+        vec3 color = mix(deepWater, midWater, clamp(hC * 0.32 + 0.48, 0.0, 1.0));
+        color = mix(color, skyRefl, fresnel * 0.62);
+
+        // Wave facet slope for crisp broken reflections
+        float facet = (hC - hZ) * 2.2 + (vnoise(p * 0.65 + vec2(0.0, sin(uPhase) * 0.5)) - 0.5) * 0.6;
+
+        // Warm amber, peach & cyan reflections broken up across the dark harbor!
+        // Lower Manhattan & FiDi golden glow
+        color += brokenReflection(p, vec2(-9.0, 44.0),  vec3(1.00, 0.62, 0.24), 16.0, 26.0, facet) * 0.45;
+        color += brokenReflection(p, vec2(-12.0, 28.0), vec3(0.38, 0.68, 1.00), 11.0, 22.0, facet) * 0.28;
+        // Brooklyn Bridge amber lights dancing on East River
+        color += brokenReflection(p, vec2(30.0, 22.0),  vec3(1.00, 0.60, 0.22), 18.0, 15.0, facet) * 0.62;
+        // DUMBO warm brick & streetlamps
+        color += brokenReflection(p, vec2(48.0, 22.0),  vec3(0.96, 0.52, 0.24),  9.0, 22.0, facet) * 0.38;
+        // Statue of Liberty torch & pedestal golden column
+        color += brokenReflection(p, vec2(-43.0, 68.0), vec3(1.00, 0.72, 0.30),  8.5, 16.0, facet) * 0.55;
+        // Times Square magenta/cyan reflection on Hudson
+        color += brokenReflection(p, vec2(-32.0, -34.0),vec3(0.95, 0.32, 0.68), 11.0, 18.0, facet) * 0.32;
+        color += brokenReflection(p, vec2(-32.0, -18.0),vec3(0.24, 0.78, 1.00), 10.0, 16.0, facet) * 0.24;
+
+        // Dynamic warm cabin reflections from Staten Island Ferry & Water Taxi
+        color += brokenReflection(p, uBoat0.xz + vec2(0.0, 2.5), vec3(1.00, 0.68, 0.26), 6.2, 8.8, facet) * 0.85;
+        color += brokenReflection(p, uBoat1.xz + vec2(0.0, 1.8), vec3(1.00, 0.75, 0.34), 4.2, 6.2, facet) * 0.78;
+
+        // Peach twilight specular glint on wave ridges
+        vec3 sunDir = normalize(vec3(-0.78, 0.20, -0.35));
+        vec3 H = normalize(sunDir + V);
+        float spec = pow(max(dot(N, H), 0.0), 64.0);
+        color += vec3(1.0, 0.64, 0.42) * spec * 0.68;
+
+        // Subtle shoreline chop foam & bright waterfall lip whitewater
+        float fn = vnoise(p * 0.55 + vec2(sin(uPhase) * 0.6, cos(uPhase) * 0.6));
+        float shoreFoam = smoothstep(0.42, 0.90, vShore.x + fn * 0.22);
+        float lipFoam   = smoothstep(0.22, 0.82, vShore.y + fn * 0.26);
+        color = mix(color, vec3(0.55, 0.72, 0.88), shoreFoam * 0.34);
+        color = mix(color, vec3(0.84, 0.93, 1.00), lipFoam * 0.78);
+
+        gl_FragColor = vec4(color, 0.93);
+      }
+    `,
+  });
+
+  const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  waterMesh.renderOrder = 2;
+  group.add(waterMesh);
+
+  // ------------------------------------------------------------
+  // 2. Central Park Lake surface
+  // ------------------------------------------------------------
+  if (lakeCells && lakeCells.length > 0) {
+    const lp = [];
+    const li = [];
+    const ly = STREET_Y - 0.16;
+    for (const [x, z] of lakeCells) {
+      const b = lp.length / 3;
+      lp.push(x, ly, z, x + 1, ly, z, x + 1, ly, z + 1, x, ly, z + 1);
+      li.push(b, b + 3, b + 2, b, b + 2, b + 1);
+    }
+    const lGeo = new THREE.BufferGeometry();
+    lGeo.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+    lGeo.setIndex(li);
+    lGeo.computeVertexNormals();
+    const lMat = new THREE.MeshStandardMaterial({
+      color: 0x163356,
+      roughness: 0.14,
+      metalness: 0.58,
+      emissive: 0x0a172c,
+      emissiveIntensity: 0.45,
+    });
+    group.add(new THREE.Mesh(lGeo, lMat));
+  }
+
+  // ------------------------------------------------------------
+  // 3. Waterfalls (broad front ribbons + thinner side falls, smooth streaks)
+  // ------------------------------------------------------------
+  const segments = collectWaterfallSegments();
+  const wfPos = [];
+  const wfUv = [];
+  const wfIdx = [];
+  const mistEmitters = [];
+
+  for (const seg of segments) {
+    const isFront = seg[0].kind === 'front';
+    const dropBase = isFront ? 36 : 25;
+    const nPts = seg.length;
+    const vDivs = 7;
+    const startVert = wfPos.length / 3;
+
+    for (let i = 0; i < nPts; i++) {
+      const pt = seg[i];
+      const u = i / Math.max(1, nPts - 1);
+      const edgeTaper = Math.sin(u * Math.PI);
+      const drop = dropBase * (0.58 + 0.42 * Math.pow(edgeTaper, 0.4)) + hash2(pt.x, pt.z) * 4;
+
+      if (i % (isFront ? 3 : 4) === 1) {
+        mistEmitters.push({
+          x: pt.x + pt.nx * 1.6,
+          y: WATER_Y - drop * 0.74,
+          z: pt.z + pt.nz * 1.6,
+          nx: pt.nx,
+          nz: pt.nz,
+          scale: isFront ? 2.8 : 1.8,
+          phase: hash2(pt.x * 7, pt.z * 11),
+        });
+      }
+
+      for (let j = 0; j <= vDivs; j++) {
+        const v = j / vDivs;
+        // Tuck top crest cleanly back into the harbor water so there is zero dark gap at the lip
+        const archOut = v === 0 ? -0.85 : Math.sin(v * Math.PI * 0.5) * (isFront ? 2.4 : 1.5);
+        const px = pt.x + pt.nx * archOut;
+        const py = WATER_Y + 0.16 - Math.pow(v, 1.12) * drop;
+        const pz = pt.z + pt.nz * archOut;
+        wfPos.push(px, py, pz);
+        wfUv.push(u, v);
+      }
+    }
+
+    const row = vDivs + 1;
+    for (let i = 0; i < nPts - 1; i++) {
+      for (let j = 0; j < vDivs; j++) {
+        const a = startVert + i * row + j;
+        const b = startVert + (i + 1) * row + j;
+        const c = b + 1;
+        const d = a + 1;
+        wfIdx.push(a, d, c, a, c, b);
+      }
+    }
+  }
+
+  const wfGeo = new THREE.BufferGeometry();
+  wfGeo.setAttribute('position', new THREE.Float32BufferAttribute(wfPos, 3));
+  wfGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wfUv, 2));
+  wfGeo.setIndex(wfIdx);
+  wfGeo.computeVertexNormals();
+
+  const wfUniforms = { uLoop: { value: 0 } };
+
+  const wfMat = new THREE.ShaderMaterial({
+    uniforms: wfUniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uLoop;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+
+      void main() {
+        // Long silky vertical curtains (low vertical frequency, smooth horizontal flow)
+        float sx = vWorldPos.x * 0.55 + vWorldPos.z * 0.55;
+        float flow1 = sin((vUv.y * 2.2 - uLoop * 4.0) * 6.2831853 + sin(sx * 1.7) * 2.4);
+        float flow2 = sin((vUv.y * 3.5 - uLoop * 6.0) * 6.2831853 + cos(sx * 2.9) * 3.1);
+        float curtain = 0.5 + 0.5 * sin(sx * 2.1 + sin(sx * 0.7));
+        float streak = smoothstep(-0.15, 0.88, flow1 * 0.58 + flow2 * 0.42);
+
+        float lipCrest = smoothstep(0.16, 0.0, vUv.y);
+        float sideFade = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+        float botFade  = smoothstep(1.0, 0.62, vUv.y);
+
+        vec3 waterCol = vec3(0.14, 0.33, 0.56);
+        vec3 foamCol  = vec3(0.80, 0.91, 1.00);
+        vec3 peach    = vec3(0.95, 0.68, 0.52);
+
+        vec3 col = mix(waterCol, foamCol, clamp(streak * 0.52 * curtain + lipCrest * 0.82, 0.0, 1.0));
+        col = mix(col, peach, smoothstep(10.0, -52.0, vWorldPos.x) * 0.18);
+
+        float alpha = clamp((0.36 + streak * 0.34 * curtain + lipCrest * 0.48) * botFade * sideFade, 0.0, 0.86);
+        if (alpha < 0.02) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+
+  const wfMesh = new THREE.Mesh(wfGeo, wfMat);
+  wfMesh.renderOrder = 3;
+  group.add(wfMesh);
+
+  // ------------------------------------------------------------
+  // 4. Rising voxel mist puffs beneath waterfall lips
+  // ------------------------------------------------------------
+  const mistCount = mistEmitters.length * 4;
+  const mistGeo = new THREE.BoxGeometry(1, 1, 1);
+  const mistMat = new THREE.MeshLambertMaterial({
+    color: 0xbcd8f2,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+  });
+  const mistInst = new THREE.InstancedMesh(mistGeo, mistMat, Math.max(1, mistCount));
+  mistInst.renderOrder = 4;
+  group.add(mistInst);
+
+  const dummy = new THREE.Object3D();
+
+  function update(t, cameraPos, boat0Pos, boat1Pos) {
+    const loop = ((t % 12) + 12) % 12 / 12;
+    const phase = loop * Math.PI * 2;
+    waterUniforms.uPhase.value = phase;
+    wfUniforms.uLoop.value = loop;
+    if (cameraPos) waterUniforms.uCameraPos.value.copy(cameraPos);
+    if (boat0Pos) waterUniforms.uBoat0.value.copy(boat0Pos);
+    if (boat1Pos) waterUniforms.uBoat1.value.copy(boat1Pos);
+
+    let idxM = 0;
+    for (let i = 0; i < mistEmitters.length; i++) {
+      const e = mistEmitters[i];
+      for (let k = 0; k < 4; k++) {
+        const age = (loop * 2 + e.phase + k * 0.25) % 1;
+        const drift = age * 4.5;
+        const rise = Math.sin(age * Math.PI) * 5.0 - (1 - age) * 2.5;
+        const sc = e.scale * Math.sin(age * Math.PI) * (0.7 + 0.4 * hash2(i, k));
+        dummy.position.set(
+          e.x + e.nx * (1.2 + drift) + Math.sin(phase + i + k) * 0.6,
+          e.y + rise,
+          e.z + e.nz * (1.2 + drift) + Math.cos(phase + i - k) * 0.6
+        );
+        dummy.scale.set(sc * 1.4, sc * 0.85, sc * 1.4);
+        dummy.rotation.set(0, age * Math.PI * 0.5, 0);
+        dummy.updateMatrix();
+        mistInst.setMatrixAt(idxM++, dummy.matrix);
+      }
+    }
+    mistInst.instanceMatrix.needsUpdate = true;
+  }
+
+  return { group, update };
+}
+
+// ---------------- life.js ----------------
+// ============================================================
+// Living City & Harbor Systems (100% deterministic, exact 12.0s loop):
+//  - Yellow cabs & MTA city buses moving along Manhattan avenues &
+//    side streets, stopping and releasing smoothly at traffic signals
+//  - Animated traffic signal lamps (red / amber / green cycles)
+//  - Tiny pedestrians on Brooklyn Bridge promenade, Times Square & Central Park
+//  - Orange Staten Island Ferry past Liberty Island (with bow wave,
+//    V-shaped wake & warm glowing cabin lights)
+//  - Smaller Water Taxi under Brooklyn Bridge (with bow wave, wake & lights)
+//  - Flapping gulls circling above the piers
+//  - Rising rooftop steam plumes
+// ============================================================
+
+
+
+
+// Smooth stop-and-go distance integrator for traffic signals (strictly periodic in 12s)
+// Divides the 12s loop into 2 identical 6s traffic-light cycles (3.6s green, 0.5s yellow, 1.9s red).
+// Returns effective progress in [0, 1) that smoothly decelerates to stop at red signals and accelerates on green!
+function signalProgress(uLoop, phaseOffset, numStops = 2) {
+  // Periodic piecewise integral of a smooth stop-go speed wave with integer cycles per 12s
+  const cycles = numStops;
+  const th = (uLoop * cycles + phaseOffset) * Math.PI * 2;
+  // Base velocity v(u) = 1 + 0.78 * sin(th) -> slows almost to a crisp halt at signal red, then releases smoothly!
+  // Exact analytical integral of (1 + a * sin(2π * c * u + φ)) gives exact periodicity f(1) - f(0) = 1!
+  const a = 0.82;
+  const dist = uLoop - (a / (Math.PI * 2 * cycles)) * (Math.cos(th) - Math.cos(phaseOffset * Math.PI * 2));
+  return ((dist % 1) + 1) % 1;
+}
+
+function buildLifeSystems(steamVents) {
+  const group = new THREE.Group();
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const dummy = new THREE.Object3D();
+
+  // ============================================================
+  // 1. TRAFFIC: Yellow Cabs, MTA Buses, Headlights/Taillights & Signals
+  // ============================================================
+  const cabRoutes = [];
+  // Avenue routes (north-south) — wrap cleanly behind buildings at north/south ends
+  const aveConfig = [
+    { x: -20, z0: -82, z1:  16, dir:  1, count: 6 },
+    { x: -12, z0: -52, z1:  26, dir: -1, count: 6 },
+    { x:  -4, z0: -50, z1:  28, dir:  1, count: 6 },
+    { x:   4, z0: -50, z1:  28, dir: -1, count: 6 },
+    { x:  12, z0: -82, z1:  14, dir:  1, count: 5 },
+  ];
+  for (const ac of aveConfig) {
+    for (let i = 0; i < ac.count; i++) {
+      const isBus = i === 0 || (i === 3 && ac.count >= 6);
+      cabRoutes.push({
+        axis: 'z',
+        fixed: ac.x + (ac.dir > 0 ? 0.55 : -0.55),
+        a: ac.z0,
+        b: ac.z1,
+        dir: ac.dir,
+        offset: i / ac.count + hash2(ac.x, i) * 0.08,
+        speedCycles: 1, // completes 1 exact lap in 12s
+        isBus,
+        sigPhase: (ac.x * 0.13) % 1,
+      });
+    }
+  }
+  // Cross-street & Times Square edge taxis + Brooklyn Bridge traffic
+  const strConfig = [
+    { z: -44, x0: -22, x1: 16, dir:  1, count: 4 },
+    { z: -32, x0: -22, x1: 16, dir: -1, count: 4 },
+    { z: -12, x0: -20, x1: 13, dir:  1, count: 3 },
+    { z:   8, x0: -18, x1: 11, dir: -1, count: 3 },
+    { z:  28, x0: -13, x1:  6, dir:  1, count: 2 },
+    // Brooklyn Bridge lanes (northbound west, southbound east)
+    { z: BRIDGE_Z - 2.2, x0: BRIDGE_X0 - 4, x1: BRIDGE_X1 + 5, dir: -1, count: 5, bridge: true },
+    { z: BRIDGE_Z + 2.2, x0: BRIDGE_X0 - 4, x1: BRIDGE_X1 + 5, dir:  1, count: 5, bridge: true },
+  ];
+  for (const sc of strConfig) {
+    for (let i = 0; i < sc.count; i++) {
+      cabRoutes.push({
+        axis: 'x',
+        fixed: sc.z,
+        a: sc.x0,
+        b: sc.x1,
+        dir: sc.dir,
+        offset: i / sc.count,
+        speedCycles: 1,
+        isBus: false,
+        bridge: !!sc.bridge,
+        sigPhase: (sc.z * 0.17 + 0.5) % 1,
+      });
+    }
+  }
+
+  const cabs = cabRoutes.filter((r) => !r.isBus);
+  const buses = cabRoutes.filter((r) => r.isBus);
+
+  const cabMat = new THREE.MeshStandardMaterial({ color: 0xffc824, roughness: 0.35, metalness: 0.15 });
+  const busMat = new THREE.MeshStandardMaterial({ color: 0xe6eef8, roughness: 0.4, metalness: 0.2 });
+  const busStripeMat = new THREE.MeshStandardMaterial({ color: 0x1d6fd6, roughness: 0.4, metalness: 0.2 });
+  const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfff3cc, toneMapped: false });
+  const tailLightMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b, toneMapped: false });
+
+  const cabInst = new THREE.InstancedMesh(boxGeo, cabMat, cabs.length);
+  const busInst = new THREE.InstancedMesh(boxGeo, busMat, buses.length);
+  const busStripeInst = new THREE.InstancedMesh(boxGeo, busStripeMat, buses.length);
+  const headInst = new THREE.InstancedMesh(boxGeo, headLightMat, cabRoutes.length);
+  const tailInst = new THREE.InstancedMesh(boxGeo, tailLightMat, cabRoutes.length);
+  group.add(cabInst, busInst, busStripeInst, headInst, tailInst);
+
+  // Traffic signals at key Manhattan intersections
+  const signalPoints = [];
+  for (const ax of [-20, -12, -4, 4, 12]) {
+    for (const sz of [-44, -32, -12, 8]) {
+      signalPoints.push({ x: ax + 1.6, z: sz + 1.6, phase: (ax * 0.13) % 1 });
+    }
+  }
+  const sigPoleMat = new THREE.MeshStandardMaterial({ color: 0x222730, roughness: 0.7 });
+  const sigPoleInst = new THREE.InstancedMesh(boxGeo, sigPoleMat, signalPoints.length);
+  const sigRedInst = new THREE.InstancedMesh(boxGeo, new THREE.MeshBasicMaterial({ color: 0xff3228, toneMapped: false }), signalPoints.length);
+  const sigGreenInst = new THREE.InstancedMesh(boxGeo, new THREE.MeshBasicMaterial({ color: 0x26f07a, toneMapped: false }), signalPoints.length);
+  signalPoints.forEach((sp, i) => {
+    dummy.position.set(sp.x, STREET_Y + 2.0, sp.z);
+    dummy.scale.set(0.22, 2.2, 0.22);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    sigPoleInst.setMatrixAt(i, dummy.matrix);
+  });
+  sigPoleInst.instanceMatrix.needsUpdate = true;
+  group.add(sigPoleInst, sigRedInst, sigGreenInst);
+
+  // ============================================================
+  // 2. TINY PEDESTRIANS (Brooklyn Bridge promenade, Times Square, Central Park)
+  // ============================================================
+  const peds = [];
+  // Brooklyn Bridge raised promenade walkers
+  for (let i = 0; i < 24; i++) {
+    peds.push({
+      kind: 'bridge',
+      dir: i % 2 === 0 ? 1 : -1,
+      offset: i / 24,
+      lane: (i % 3 - 1) * 0.45,
+      color: [0xe8d5c4, 0x3b6ea5, 0xd45a46, 0xdedede, 0xe8b44c][i % 5],
+    });
+  }
+  // Times Square bustling plaza pedestrians
+  for (let i = 0; i < 28; i++) {
+    const ang = hash2(i * 11, 5) * Math.PI * 2;
+    peds.push({
+      kind: 'timesSq',
+      cx: TIMES_SQ_POS.x + (hash2(i * 7, 13) - 0.5) * 4.5,
+      cz: TIMES_SQ_POS.z + (hash2(i * 17, 19) - 0.5) * 14.0,
+      rad: 0.7 + hash2(i * 3, 29) * 1.4,
+      ang,
+      color: [0xf0e0cc, 0xd94848, 0x3884d6, 0xf2c14e, 0x9b59b6][i % 5],
+    });
+  }
+  // Central Park & Bow Bridge strollers
+  for (let i = 0; i < 20; i++) {
+    peds.push({
+      kind: i < 8 ? 'bowBridge' : 'park',
+      offset: i / 20,
+      dir: i % 2 === 0 ? 1 : -1,
+      pathIdx: i % 2,
+      color: [0xe8d8c8, 0xc74d3b, 0x2f6c8a, 0xd9a13b, 0x5c7c4a][i % 5],
+    });
+  }
+
+  const pedMat = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+  const pedInst = new THREE.InstancedMesh(boxGeo, pedMat, peds.length);
+  const tmpCol = new THREE.Color();
+  peds.forEach((p, i) => {
+    tmpCol.setHex(p.color);
+    pedInst.setColorAt(i, tmpCol);
+  });
+  pedInst.instanceColor.needsUpdate = true;
+  group.add(pedInst);
+
+  // ============================================================
+  // 3. STATEN ISLAND FERRY (Orange double-decker) & WATER TAXI
+  //    Each with bow wave, V-shaped wake, and warm glowing cabin windows
+  // ============================================================
+  function buildFerryMesh() {
+    const fg = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x1a2634, roughness: 0.65 });
+    const orangeMat = new THREE.MeshStandardMaterial({ color: 0xeb6424, roughness: 0.45 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xeaf0f6, roughness: 0.5 });
+    const cabinGlow = new THREE.MeshBasicMaterial({ color: 0xffd27a, toneMapped: false });
+
+    const addBox = (w, h, d, x, y, z, mat) => {
+      const m = new THREE.Mesh(boxGeo, mat);
+      m.scale.set(w, h, d);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      fg.add(m);
+    };
+    // Hull + decks (oriented facing +X by default)
+    addBox(8.2, 1.1, 2.8,  0.0, 0.45, 0, hullMat);
+    addBox(7.2, 1.1, 2.5,  0.0, 1.45, 0, orangeMat);
+    addBox(6.0, 0.9, 2.1,  0.0, 2.40, 0, orangeMat);
+    addBox(3.4, 0.8, 1.6,  0.0, 3.20, 0, whiteMat);
+    // Pilot houses fore & aft + funnel
+    addBox(1.1, 0.7, 1.3,  2.1, 3.30, 0, whiteMat);
+    addBox(1.1, 0.7, 1.3, -2.1, 3.30, 0, whiteMat);
+    addBox(0.7, 1.1, 0.7,  0.0, 3.95, 0, hullMat);
+    // Warm glowing passenger cabin window bands on both sides
+    addBox(6.2, 0.42, 2.62, 0.0, 1.55, 0, cabinGlow);
+    addBox(5.0, 0.36, 2.22, 0.0, 2.45, 0, cabinGlow);
+    return fg;
+  }
+
+  function buildWaterTaxiMesh() {
+    const tg = new THREE.Group();
+    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf5c024, roughness: 0.4 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.6 });
+    const cabinGlow = new THREE.MeshBasicMaterial({ color: 0xffe096, toneMapped: false });
+
+    const addBox = (w, h, d, x, y, z, mat) => {
+      const m = new THREE.Mesh(boxGeo, mat);
+      m.scale.set(w, h, d);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      tg.add(m);
+    };
+    addBox(4.4, 0.75, 1.7, 0.0, 0.35, 0, yellowMat);
+    addBox(3.8, 0.35, 1.75, 0.0, 0.75, 0, darkMat); // iconic checkered belt hint
+    addBox(2.8, 0.85, 1.35, -0.2, 1.25, 0, yellowMat);
+    addBox(2.4, 0.40, 1.44, -0.2, 1.25, 0, cabinGlow);
+    return tg;
+  }
+
+  // V-shaped wake + bow wave mesh attached behind each boat
+  function buildWakeMesh(length, spread) {
+    const wg = new THREE.Group();
+    const wakeMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uLoop: { value: 0 } },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uLoop;
+        varying vec2 vUv;
+        void main() {
+          // vUv.x = 0 at bow, 1 at trailing end; vUv.y = 0..1 across width
+          float cy = abs(vUv.y - 0.5) * 2.0; // 0 center .. 1 outer edge
+          // V-arm ridge tracks outward linearly with vUv.x
+          float armPos = mix(0.08, 0.92, vUv.x);
+          float arm = exp(-pow((cy - armPos) * 7.5, 2.0));
+          float bow = exp(-pow(vUv.x * 8.5, 2.0)) * exp(-pow(cy * 3.0, 2.0));
+          float chop = 0.65 + 0.35 * sin(vUv.x * 26.0 - uLoop * 6.2831853 * 6.0);
+          float fadeTail = smoothstep(1.0, 0.15, vUv.x);
+          float alpha = clamp((arm * 0.78 * chop + bow * 0.95) * fadeTail, 0.0, 0.88);
+          if (alpha < 0.02) discard;
+          vec3 col = mix(vec3(0.68, 0.84, 0.98), vec3(0.96, 0.98, 1.0), bow + arm * 0.5);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(length, spread), wakeMat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(-length * 0.44, 0.18, 0);
+    plane.renderOrder = 3;
+    wg.add(plane);
+    return { group: wg, mat: wakeMat };
+  }
+
+  const ferry = buildFerryMesh();
+  const ferryWake = buildWakeMesh(22, 9.5);
+  ferry.add(ferryWake.group);
+  group.add(ferry);
+
+  const waterTaxi = buildWaterTaxiMesh();
+  const taxiWake = buildWakeMesh(13, 5.6);
+  waterTaxi.add(taxiWake.group);
+  group.add(waterTaxi);
+
+  // Smooth closed harbor loop for Staten Island Ferry passing cleanly past Liberty Island!
+  // Closed CatmullRom spline => zero resets, continuous motion & velocity across t=0/t=12!
+  const ferryCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-48, WATER_Y, 44), // West Hudson behind Liberty sightline
+    new THREE.Vector3(-22, WATER_Y, 54), // Sweeps past Liberty Island's right flank
+    new THREE.Vector3(  6, WATER_Y, 64), // Crosses broad foreground harbor
+    new THREE.Vector3( 30, WATER_Y, 52), // Turns near Brooklyn pier edge
+    new THREE.Vector3(  8, WATER_Y, 42), // Passes near Battery tip
+    new THREE.Vector3(-22, WATER_Y, 34), // Heads back into Hudson channel
+  ], true, 'centripetal');
+
+  // Smooth closed East River loop for Water Taxi gliding right under Brooklyn Bridge!
+  const taxiCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3( 29, WATER_Y,  44), // South approach in East River
+    new THREE.Vector3( 29, WATER_Y,  18), // Directly under Brooklyn Bridge main span!
+    new THREE.Vector3( 31, WATER_Y,  -8), // North East River behind DUMBO
+    new THREE.Vector3( 37, WATER_Y, -10), // Wide turnaround near north East River
+    new THREE.Vector3( 35, WATER_Y,  18), // Return southbound under Brooklyn Bridge
+    new THREE.Vector3( 35, WATER_Y,  44),
+  ], true, 'centripetal');
+
+  // ============================================================
+  // 4. SEAGULLS circling above piers & harbor with flapping wings
+  // ============================================================
+  const gullCount = 14;
+  const gullMat = new THREE.MeshStandardMaterial({ color: 0xeef4fa, roughness: 0.6 });
+  const gullLeftInst = new THREE.InstancedMesh(boxGeo, gullMat, gullCount);
+  const gullRightInst = new THREE.InstancedMesh(boxGeo, gullMat, gullCount);
+  const gullSpecs = [];
+  for (let i = 0; i < gullCount; i++) {
+    const anchor = i < 6
+      ? { x: -30, z: 12 + i * 7 }      // Hudson piers
+      : (i < 10 ? { x: -24, z: 58 }    // Liberty harbor
+                : { x: 34, z: 26 });   // East River / Brooklyn piers
+    gullSpecs.push({
+      cx: anchor.x + (hash2(i, 3) - 0.5) * 14,
+      cz: anchor.z + (hash2(i, 9) - 0.5) * 14,
+      y: 12 + hash2(i, 15) * 12,
+      rad: 6 + hash2(i, 21) * 7,
+      dir: i % 2 === 0 ? 1 : -1,
+      phase: hash2(i, 27),
+      flapFreq: 4 + (i % 3), // integer flaps per 12s -> exact loop!
+    });
+  }
+  group.add(gullLeftInst, gullRightInst);
+
+  // ============================================================
+  // 5. ROOFTOP STEAM PLUMES (rising translucent voxel puffs)
+  // ============================================================
+  const puffsPerVent = 5;
+  const totalSteam = Math.max(1, steamVents.length * puffsPerVent);
+  const steamMat = new THREE.MeshLambertMaterial({
+    color: 0xdbe6f5,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+  });
+  const steamInst = new THREE.InstancedMesh(boxGeo, steamMat, totalSteam);
+  steamInst.renderOrder = 4;
+  group.add(steamInst);
+
+  // Scratch vectors for boat poses
+  const boat0Pos = new THREE.Vector3();
+  const boat1Pos = new THREE.Vector3();
+  const tanTmp = new THREE.Vector3();
+
+  // Helper for Brooklyn Bridge deck height at x
+  const bridgeDeckY = (x) => {
+    const base = STREET_Y + 6;
+    if (x < BRIDGE_X0) return lerp(base, STREET_Y + 1, clamp((BRIDGE_X0 - x) / 6, 0, 1));
+    if (x > BRIDGE_X1) return lerp(base, STREET_Y + 1, clamp((x - BRIDGE_X1) / 7, 0, 1));
+    const mid = (BRIDGE_T1 + BRIDGE_T2) * 0.5;
+    const half = (BRIDGE_X1 - BRIDGE_X0) * 0.5;
+    const u = (x - mid) / half;
+    return base + (1 - u * u) * 1.4;
+  };
+
+  function update(t) {
+    const loop = ((t % 12) + 12) % 12 / 12; // 0..1 exact
+    const phase = loop * Math.PI * 2;
+
+    // --- Update Cabs, Buses & Head/Taillights ---
+    let cabIdx = 0;
+    let busIdx = 0;
+    let lightIdx = 0;
+
+    for (let i = 0; i < cabRoutes.length; i++) {
+      const r = cabRoutes[i];
+      const rawU = (loop * r.speedCycles + r.offset) % 1;
+      const u = r.bridge ? rawU : signalProgress(rawU, r.sigPhase, 2);
+      const posAlong = r.dir > 0 ? lerp(r.a, r.b, u) : lerp(r.b, r.a, u);
+      const x = r.axis === 'x' ? posAlong : r.fixed;
+      const z = r.axis === 'z' ? posAlong : r.fixed;
+      const y = r.bridge ? bridgeDeckY(x) + 0.82 : STREET_Y + 0.85;
+
+      // Hide route endpoints cleanly by scaling down near wrap ends
+      const edgeFade = smoothstep(0.0, 0.04, u) * smoothstep(1.0, 0.96, u);
+      const len = r.isBus ? 2.4 : 1.35;
+      const wid = r.isBus ? 0.82 : 0.68;
+      const hei = r.isBus ? 0.92 : 0.55;
+      const rotY = r.axis === 'z' ? (r.dir > 0 ? 0 : Math.PI) : (r.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, rotY, 0);
+      dummy.scale.set(wid * edgeFade, hei * edgeFade, len * edgeFade);
+      dummy.updateMatrix();
+
+      if (r.isBus) {
+        busInst.setMatrixAt(busIdx, dummy.matrix);
+        dummy.scale.set(wid * 1.03 * edgeFade, hei * 0.32 * edgeFade, len * 1.01 * edgeFade);
+        dummy.position.set(x, y - 0.1, z);
+        dummy.updateMatrix();
+        busStripeInst.setMatrixAt(busIdx, dummy.matrix);
+        busIdx++;
+      } else {
+        cabInst.setMatrixAt(cabIdx++, dummy.matrix);
+      }
+
+      // Headlights & taillights
+      const fx = r.axis === 'x' ? r.dir : 0;
+      const fz = r.axis === 'z' ? r.dir : 0;
+      dummy.position.set(x + fx * (len * 0.52), y - 0.08, z + fz * (len * 0.52));
+      dummy.scale.set(wid * 0.72 * edgeFade, 0.18 * edgeFade, 0.14 * edgeFade);
+      dummy.updateMatrix();
+      headInst.setMatrixAt(lightIdx, dummy.matrix);
+
+      dummy.position.set(x - fx * (len * 0.52), y - 0.08, z - fz * (len * 0.52));
+      dummy.updateMatrix();
+      tailInst.setMatrixAt(lightIdx, dummy.matrix);
+      lightIdx++;
+    }
+    cabInst.instanceMatrix.needsUpdate = true;
+    busInst.instanceMatrix.needsUpdate = true;
+    busStripeInst.instanceMatrix.needsUpdate = true;
+    headInst.instanceMatrix.needsUpdate = true;
+    tailInst.instanceMatrix.needsUpdate = true;
+
+    // --- Update Traffic Signal Lights ---
+    for (let i = 0; i < signalPoints.length; i++) {
+      const sp = signalPoints[i];
+      const th = (loop * 2 + sp.phase) * Math.PI * 2;
+      const isGreen = Math.sin(th) > -0.15;
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(sp.x, STREET_Y + 3.1, sp.z);
+      dummy.scale.setScalar(isGreen ? 0.01 : 0.34);
+      dummy.updateMatrix();
+      sigRedInst.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(sp.x, STREET_Y + 2.75, sp.z);
+      dummy.scale.setScalar(isGreen ? 0.34 : 0.01);
+      dummy.updateMatrix();
+      sigGreenInst.setMatrixAt(i, dummy.matrix);
+    }
+    sigRedInst.instanceMatrix.needsUpdate = true;
+    sigGreenInst.instanceMatrix.needsUpdate = true;
+
+    // --- Update Pedestrians ---
+    for (let i = 0; i < peds.length; i++) {
+      const p = peds[i];
+      const bob = Math.abs(Math.sin(phase * 6 + i * 1.7)) * 0.12;
+      let px = 0, py = STREET_Y + 0.85, pz = 0;
+      if (p.kind === 'bridge') {
+        const u = (loop + p.offset) % 1;
+        px = p.dir > 0 ? lerp(BRIDGE_X0 + 1, BRIDGE_X1 - 1, u) : lerp(BRIDGE_X1 - 1, BRIDGE_X0 + 1, u);
+        pz = BRIDGE_Z + 0.5 + p.lane;
+        py = bridgeDeckY(px) + 1.85 + bob;
+      } else if (p.kind === 'timesSq') {
+        const a = p.ang + phase * (i % 2 === 0 ? 1 : -1);
+        px = p.cx + Math.cos(a) * p.rad;
+        pz = p.cz + Math.sin(a) * p.rad;
+        py = STREET_Y + 0.85 + bob;
+      } else if (p.kind === 'bowBridge') {
+        const u = (loop + p.offset) % 1;
+        const dx = p.dir > 0 ? lerp(-4, 4, u) : lerp(4, -4, u);
+        px = BOW_BRIDGE.x + dx;
+        pz = BOW_BRIDGE.z + 0.5;
+        const arch = (1 - (dx / 4) * (dx / 4)) * 2.2;
+        py = STREET_Y + arch + 0.9 + bob;
+      } else {
+        const u = (loop + p.offset) % 1;
+        const pzRaw = p.dir > 0 ? lerp(CPARK_BOUNDS.z0 + 3, CPARK_BOUNDS.z1 - 3, u) : lerp(CPARK_BOUNDS.z1 - 3, CPARK_BOUNDS.z0 + 3, u);
+        px = (p.pathIdx === 0 ? -10 + Math.sin(pzRaw * 0.16) * 2.4 : 5 + Math.cos(pzRaw * 0.14) * 2.4) + 0.5;
+        pz = pzRaw;
+        py = STREET_Y + 0.85 + bob;
+      }
+      dummy.position.set(px, py, pz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(0.32, 0.72, 0.32);
+      dummy.updateMatrix();
+      pedInst.setMatrixAt(i, dummy.matrix);
+    }
+    pedInst.instanceMatrix.needsUpdate = true;
+
+    // --- Update Staten Island Ferry (starts right in view near Liberty Island!) ---
+    const fU = (loop + 0.18) % 1;
+    ferryCurve.getPointAt(fU, boat0Pos);
+    ferryCurve.getTangentAt(fU, tanTmp);
+    ferry.position.set(boat0Pos.x, WATER_Y + Math.sin(phase * 3) * 0.08, boat0Pos.z);
+    ferry.rotation.y = Math.atan2(-tanTmp.z, tanTmp.x);
+    ferry.rotation.z = Math.sin(phase * 2) * 0.025;
+    ferryWake.mat.uniforms.uLoop.value = loop;
+
+    // --- Update Water Taxi (passes below Brooklyn Bridge!) ---
+    const tU = (loop + 0.08) % 1;
+    taxiCurve.getPointAt(tU, boat1Pos);
+    taxiCurve.getTangentAt(tU, tanTmp);
+    waterTaxi.position.set(boat1Pos.x, WATER_Y + Math.cos(phase * 4) * 0.09, boat1Pos.z);
+    waterTaxi.rotation.y = Math.atan2(-tanTmp.z, tanTmp.x);
+    waterTaxi.rotation.z = Math.cos(phase * 3) * 0.035;
+    taxiWake.mat.uniforms.uLoop.value = loop;
+
+    // --- Update Flapping Seagulls ---
+    for (let i = 0; i < gullCount; i++) {
+      const g = gullSpecs[i];
+      const ang = (loop * g.dir + g.phase) * Math.PI * 2;
+      const gx = g.cx + Math.cos(ang) * g.rad;
+      const gz = g.cz + Math.sin(ang) * g.rad;
+      const gy = g.y + Math.sin(phase * 2 + i) * 1.1;
+      const heading = ang + (g.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+      const flap = Math.sin(phase * g.flapFreq + i * 1.3) * 0.55;
+
+      // Left wing
+      dummy.position.set(gx, gy, gz);
+      dummy.rotation.set(0, -heading, flap);
+      dummy.translateX(-0.32);
+      dummy.scale.set(0.68, 0.10, 0.24);
+      dummy.updateMatrix();
+      gullLeftInst.setMatrixAt(i, dummy.matrix);
+
+      // Right wing
+      dummy.position.set(gx, gy, gz);
+      dummy.rotation.set(0, -heading, -flap);
+      dummy.translateX(0.32);
+      dummy.scale.set(0.68, 0.10, 0.24);
+      dummy.updateMatrix();
+      gullRightInst.setMatrixAt(i, dummy.matrix);
+    }
+    gullLeftInst.instanceMatrix.needsUpdate = true;
+    gullRightInst.instanceMatrix.needsUpdate = true;
+
+    // --- Update Rooftop Steam Plumes ---
+    let sIdx = 0;
+    for (let i = 0; i < steamVents.length; i++) {
+      const sv = steamVents[i];
+      for (let k = 0; k < puffsPerVent; k++) {
+        const age = (loop * 2 + sv.phase + k / puffsPerVent) % 1;
+        const sc = Math.sin(age * Math.PI) * (0.65 + age * 1.15);
+        dummy.position.set(
+          sv.x + age * 2.2 + Math.sin(phase + i + k) * 0.25,
+          sv.y + age * 6.5,
+          sv.z + age * 0.9
+        );
+        dummy.rotation.set(0, age * 1.5, 0);
+        dummy.scale.set(sc, sc * 0.85, sc);
+        dummy.updateMatrix();
+        steamInst.setMatrixAt(sIdx++, dummy.matrix);
+      }
+    }
+    steamInst.instanceMatrix.needsUpdate = true;
+  }
+
+  return { group, update, boat0Pos, boat1Pos };
+}
+
+// ---------------- atmosphere.js ----------------
+// ============================================================
+// Blue Hour Atmosphere, Sky Dome (deep indigo zenith + vivid
+// peach sunset horizon band), Soft Shadows & Landmark Lighting
+// ============================================================
+
+
+function buildAtmosphere(scene, renderer, torchWorldPos) {
+  // Very light aerial perspective so skyline & rock strata stay sharp and high-contrast
+  scene.fog = new THREE.FogExp2(0x0f1e3f, 0.00062);
+
+  // ------------------------------------------------------------
+  // 1. Deep Blue-Hour Sky Dome with Rich Peach Horizon Band
+  // ------------------------------------------------------------
+  const skyGeo = new THREE.SphereGeometry(620, 48, 32);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vDir;
+
+      float hash31(vec3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.yzx + 33.33);
+        return fract((p.x + p.y) * p.z);
+      }
+
+      void main() {
+        vec3 d = normalize(vDir);
+        float y = d.y;
+
+        // Deep saturated blue-hour twilight palette
+        vec3 zenith   = vec3(0.022, 0.048, 0.140); // deep midnight blue
+        vec3 midSky   = vec3(0.062, 0.130, 0.305); // rich cobalt blue hour
+        vec3 lowBlue  = vec3(0.135, 0.215, 0.410); // horizon twilight blue
+        vec3 peach    = vec3(0.950, 0.515, 0.330); // warm post-sunset peach band
+        vec3 apricot  = vec3(1.000, 0.690, 0.440); // sunset core glow
+        vec3 nadir    = vec3(0.018, 0.036, 0.090); // deep blue void below island
+
+        vec3 col;
+        if (y >= 0.0) {
+          col = mix(lowBlue, midSky, smoothstep(0.0, 0.22, y));
+          col = mix(col, zenith, smoothstep(0.18, 0.68, y));
+        } else {
+          col = mix(lowBlue * 0.72, nadir, smoothstep(0.0, -0.34, y));
+        }
+
+        // Crisp peach band right along the horizon, brightest toward sunset (west-northwest)
+        vec3 sunsetAz = normalize(vec3(-0.72, 0.0, -0.58));
+        float azMatch = dot(normalize(vec3(d.x, 0.0, d.z)), sunsetAz) * 0.5 + 0.5;
+        float band = exp(-pow((y - 0.015) * 11.5, 2.0));
+        float wideGlow = exp(-pow((y - 0.045) * 5.8, 2.0));
+
+        col = mix(col, peach, band * (0.44 + 0.52 * pow(azMatch, 1.3)));
+        col += apricot * wideGlow * pow(azMatch, 2.4) * 0.34;
+
+        // Subtle deterministic dusk stars in upper twilight sky
+        if (y > 0.18) {
+          vec3 cell = floor(d * 210.0);
+          float st = hash31(cell);
+          if (st > 0.9968) {
+            float bright = (st - 0.9968) / 0.0032 * smoothstep(0.18, 0.48, y);
+            col += vec3(0.88, 0.93, 1.0) * bright * 0.6;
+          }
+        }
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+  scene.add(skyMesh);
+
+  // PMREM environment map for glass towers & oxidized copper
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(skyGeo, skyMat));
+  const envRT = pmrem.fromScene(envScene, 0.02);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.72;
+  pmrem.dispose();
+
+  // ------------------------------------------------------------
+  // 2. Blue-Hour Lighting Rig (warm peach rim + cool twilight fill + cliff bounce)
+  // ------------------------------------------------------------
+  const hemi = new THREE.HemisphereLight(0x5c86cf, 0x2b3954, 1.05);
+  scene.add(hemi);
+
+  // Low post-sunset sun from west-southwest casting soft warm-peach highlights & soft shadows
+  const sun = new THREE.DirectionalLight(0xffac76, 1.65);
+  sun.position.set(-150, 72, 42);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 20;
+  sun.shadow.camera.far = 380;
+  sun.shadow.camera.left = -135;
+  sun.shadow.camera.right = 135;
+  sun.shadow.camera.top = 135;
+  sun.shadow.camera.bottom = -135;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.06;
+  sun.shadow.radius = 2.2;
+  scene.add(sun);
+
+  // Cool sky fill from south-east to bring out Brooklyn Bridge stonework & cliff faces
+  const fillLight = new THREE.DirectionalLight(0x7caae8, 0.98);
+  fillLight.position.set(115, 58, 125);
+  scene.add(fillLight);
+
+  // Upward blue-slate bounce illuminating the jagged floating-island underside
+  const underLight = new THREE.DirectionalLight(0x5273ab, 0.68);
+  underLight.position.set(10, -95, 95);
+  scene.add(underLight);
+
+  // ------------------------------------------------------------
+  // 3. Landmark Practical Point Lights
+  // ------------------------------------------------------------
+  const addPoint = (color, intensity, dist, decay, x, y, z) => {
+    const l = new THREE.PointLight(color, intensity, dist, decay);
+    l.position.set(x, y, z);
+    scene.add(l);
+    return l;
+  };
+
+  const torchPos = torchWorldPos || new THREE.Vector3(LIBERTY_POS.x, STREET_Y + 34, LIBERTY_POS.z);
+  addPoint(0xffca6b, 46, 52, 1.4, torchPos.x, torchPos.y + 1.0, torchPos.z);
+  addPoint(0xffaa55, 22, 32, 1.5, LIBERTY_POS.x, STREET_Y + 14, LIBERTY_POS.z + 4);
+
+  // Brooklyn Bridge warm amber glow across stone towers & arches
+  addPoint(0xffa84a, 42, 50, 1.4, BRIDGE_T1, STREET_Y + 18, BRIDGE_Z + 4);
+  addPoint(0xffa84a, 42, 50, 1.4, BRIDGE_T2, STREET_Y + 18, BRIDGE_Z + 4);
+
+  // Empire State & Chrysler crowns
+  addPoint(0xffd082, 48, 62, 1.35, ESB_POS.x, STREET_Y + 72, ESB_POS.z + 3);
+  addPoint(0xdbeeff, 36, 48, 1.4, CHRYSLER_POS.x, STREET_Y + 66, CHRYSLER_POS.z + 3);
+
+  // Times Square vivid glow
+  addPoint(0xff4aa2, 34, 38, 1.4, TIMES_SQ_POS.x - 1, STREET_Y + 12, TIMES_SQ_POS.z + 2);
+  addPoint(0x2fd0ff, 28, 36, 1.4, TIMES_SQ_POS.x + 2, STREET_Y + 11, TIMES_SQ_POS.z - 5);
+
+  // One WTC spire halo
+  addPoint(0xb8dcff, 26, 46, 1.4, OWTC_POS.x, STREET_Y + 64, OWTC_POS.z);
+
+  // Soft warm lantern glow over Central Park Bow Bridge & autumn canopy
+  addPoint(0xffc978, 30, 40, 1.35, -3, STREET_Y + 14, -71);
+
+  return { skyMesh, sun };
+}
+
+// ---------------- camera.js ----------------
+// ============================================================
+// Camera Rig, Seamless 12-Second Harbor Orbit Loop & 10 POIs
+// Supports both deterministic ?render=1 posing and damped live exploration
+// with shortest-arc yaw & logarithmic zoom fly-to transitions.
+// ============================================================
+
+
+
+const LOOP_DURATION = 12.0;
+
+// Overview base pose: looking in from New York Harbor (South-Southwest)
+// Framing Liberty Island (front-left), One WTC & FiDi (center), Brooklyn Bridge (right),
+// Empire State & Chrysler (Midtown depth), and the floating rock underside + waterfalls.
+const OVERVIEW_BASE = {
+  target: new THREE.Vector3(3.0, 12.0, 6.0),
+  yaw: 0.08,         // Harbor approach: Liberty & torch stay cleanly clear of skyline across full 39° sweep
+  pitch: 0.27,       // Raised oblique diorama angle showing skyline depth AND jagged rock underside + waterfalls
+  dist: 288.0,       // Fits Statue of Liberty, tallest spires, East River span & jagged rock underside inside 1:1 square
+};
+
+// All 10 Points of Interest (keys 1-9, 0)
+const POIS = [
+  {
+    id: 'overview',
+    key: '1',
+    name: 'Overview (Harbor)',
+    district: 'New York Harbor',
+    blurb: 'Harbor approach framing Liberty Island, Lower Manhattan, the East River span, and Midtown crowns.',
+    target: [OVERVIEW_BASE.target.x, OVERVIEW_BASE.target.y, OVERVIEW_BASE.target.z],
+    yaw: OVERVIEW_BASE.yaw,
+    pitch: OVERVIEW_BASE.pitch,
+    dist: OVERVIEW_BASE.dist,
+    resumeOrbit: true,
+  },
+  {
+    id: 'liberty',
+    key: '2',
+    name: 'Statue of Liberty',
+    district: 'Liberty Island',
+    blurb: 'Oxidized copper sculpture with seven-ray crown, tablet, and lit torch atop Fort Wood’s star walls.',
+    target: [LIBERTY_POS.x, STREET_Y + 23, LIBERTY_POS.z],
+    yaw: 0.30,
+    pitch: 0.20,
+    dist: 64,
+  },
+  {
+    id: 'waterfalls',
+    key: '3',
+    name: 'Harbor Waterfalls',
+    district: 'Floating Island Rim',
+    blurb: 'Harbor waters pouring in broad ribbons over layered Manhattan schist, brown soil, pale stone ledges, and mist.',
+    target: [-2, -11, 78],
+    yaw: -0.14,
+    pitch: 0.14,
+    dist: 122,
+  },
+  {
+    id: 'lowermanhattan',
+    key: '4',
+    name: 'Lower Manhattan / One WTC',
+    district: 'Financial District',
+    blurb: 'Square glass podium rising into tapered triangular crystal facets and a slender lit antenna.',
+    target: [OWTC_POS.x, STREET_Y + 34, OWTC_POS.z],
+    yaw: -0.44,
+    pitch: 0.25,
+    dist: 108,
+  },
+  {
+    id: 'brooklynbridge',
+    key: '5',
+    name: 'Brooklyn Bridge',
+    district: 'East River',
+    blurb: 'Paired open Gothic stone arches, elevated promenade with pedestrians, catenary cables, and amber lights.',
+    target: [(BRIDGE_T1 + BRIDGE_T2) * 0.5, STREET_Y + 14, BRIDGE_Z],
+    yaw: 0.36,
+    pitch: 0.24,
+    dist: 70,
+  },
+  {
+    id: 'dumbo',
+    key: '6',
+    name: 'DUMBO Waterfront',
+    district: 'Brooklyn',
+    blurb: 'Historic brick warehouses, cobbled DUMBO streets, rooftop water towers, and Brooklyn Bridge Park.',
+    target: [59, STREET_Y + 10, 18],
+    yaw: 0.88,
+    pitch: 0.30,
+    dist: 72,
+  },
+  {
+    id: 'empirestate',
+    key: '7',
+    name: 'Empire State Building',
+    district: 'Midtown South',
+    blurb: 'Limestone Art Deco shaft with vertical window bands, stepped shoulders, lit crown, and mooring mast.',
+    target: [ESB_POS.x, STREET_Y + 43, ESB_POS.z],
+    yaw: -0.34,
+    pitch: 0.24,
+    dist: 122,
+  },
+  {
+    id: 'chrysler',
+    key: '8',
+    name: 'Chrysler Building',
+    district: 'Midtown East',
+    blurb: 'Terraced stainless-steel sunburst arches, stacked triangular windows, and narrow needle spire.',
+    target: [CHRYSLER_POS.x, STREET_Y + 39, CHRYSLER_POS.z],
+    yaw: 0.46,
+    pitch: 0.25,
+    dist: 106,
+  },
+  {
+    id: 'timessquare',
+    key: '9',
+    name: 'Times Square',
+    district: 'Midtown West',
+    blurb: 'Broadway diagonal carving through the grid with glowing TKTS red steps, changing billboards, and cabs.',
+    target: [TIMES_SQ_POS.x, STREET_Y + 6, TIMES_SQ_POS.z - 2],
+    yaw: -0.28,
+    pitch: 1.06,
+    dist: 42,
+  },
+  {
+    id: 'centralpark',
+    key: '0',
+    name: 'Central Park (Bow Bridge)',
+    district: 'Upper Manhattan',
+    blurb: 'Layered autumn foliage, curving lantern-lit paths, winding lake, and the pale arch of Bow Bridge.',
+    target: [BOW_BRIDGE.x, STREET_Y + 4, BOW_BRIDGE.z],
+    yaw: 2.86, // Looking south-southwest over Bow Bridge & autumn trees toward the glowing Midtown skyline!
+    pitch: 0.50,
+    dist: 58,
+  },
+];
+
+// Deterministic seamless 12-second harbor orbit pose (matching position AND velocity at t=0 and t=12)
+// Sweeps ~39 degrees total (+/- 0.34 rad) with subtle push-in and pullback, visibly moving from frame 0.
+function orbitPoseAt(t) {
+  const loop = ((t % LOOP_DURATION) + LOOP_DURATION) % LOOP_DURATION / LOOP_DURATION;
+  const a = loop * Math.PI * 2;
+  return {
+    targetX: OVERVIEW_BASE.target.x + 2.5 * Math.sin(a),
+    targetY: OVERVIEW_BASE.target.y + 1.2 * Math.sin(a),
+    targetZ: OVERVIEW_BASE.target.z + 2.0 * (Math.cos(a) - 1.0),
+    yaw: OVERVIEW_BASE.yaw + 0.34 * Math.sin(a), // ~39 deg total sweep; max velocity at t=0
+    pitch: OVERVIEW_BASE.pitch + 0.025 * Math.sin(a - 0.5),
+    dist: OVERVIEW_BASE.dist - 12.0 * Math.cos(a) + 4.5 * Math.sin(a * 2.0),
+  };
+}
+
+function shortestAngleDelta(from, to) {
+  let d = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function applySphericalCamera(camera, pose) {
+  const cosP = Math.cos(pose.pitch);
+  const sinP = Math.sin(pose.pitch);
+  const sinY = Math.sin(pose.yaw);
+  const cosY = Math.cos(pose.yaw);
+  camera.position.set(
+    pose.targetX + pose.dist * cosP * sinY,
+    pose.targetY + pose.dist * sinP,
+    pose.targetZ + pose.dist * cosP * cosY
+  );
+  camera.lookAt(pose.targetX, pose.targetY, pose.targetZ);
+}
+
+// ============================================================
+// Interactive Camera Controller (live mode only)
+// ============================================================
+class LiveCameraController {
+  constructor(camera) {
+    this.camera = camera;
+    const init = orbitPoseAt(0);
+    // Current smoothed state
+    this.cur = { ...init };
+    // Desired target state (damped toward)
+    this.goal = { ...init };
+
+    this.autoOrbit = true;
+    this.orbitTime = 0;
+    this.orbitOrigin = { ...init }; // allows resuming auto-orbit smoothly from ANY pose
+    this.orbitBasePhase = 0;
+
+    // Active fly-to transition
+    this.fly = null;
+    this.activePoiId = 'overview';
+
+    // Clamp bounds for focus target over the island
+    this.bounds = {
+      minX: -62, maxX: 74,
+      minY: -18, maxY: 85,
+      minZ: -92, maxZ: 88,
+      minPitch: 0.08, maxPitch: 1.38,
+      minDist: 22, maxDist: 330,
+    };
+
+    // Panel frustum offset (pixels shifted to keep diorama centered in unobstructed area)
+    this.viewOffsetPx = 0;
+    this.targetViewOffsetPx = 0;
+  }
+
+  setPanelOffset(px) {
+    this.targetViewOffsetPx = px;
+  }
+
+  clampGoal() {
+    this.goal.targetX = clamp(this.goal.targetX, this.bounds.minX, this.bounds.maxX);
+    this.goal.targetY = clamp(this.goal.targetY, this.bounds.minY, this.bounds.maxY);
+    this.goal.targetZ = clamp(this.goal.targetZ, this.bounds.minZ, this.bounds.maxZ);
+    this.goal.pitch = clamp(this.goal.pitch, this.bounds.minPitch, this.bounds.maxPitch);
+    this.goal.dist = clamp(this.goal.dist, this.bounds.minDist, this.bounds.maxDist);
+  }
+
+  breakAutoOrbit() {
+    if (this.autoOrbit) {
+      this.autoOrbit = false;
+      this.goal = { ...this.cur };
+    }
+    this.fly = null;
+  }
+
+  toggleAutoOrbit() {
+    if (this.autoOrbit) {
+      this.autoOrbit = false;
+      this.goal = { ...this.cur };
+      return false;
+    } else {
+      // Resume smoothly from the CURRENT pose without jumping!
+      this.fly = null;
+      this.autoOrbit = true;
+      this.orbitTime = 0;
+      this.orbitOrigin = { ...this.cur };
+      return true;
+    }
+  }
+
+  flyToPoi(poi, duration = 1.75) {
+    this.autoOrbit = false;
+    this.activePoiId = poi.id;
+    const from = { ...this.cur };
+    const to = {
+      targetX: poi.target[0],
+      targetY: poi.target[1],
+      targetZ: poi.target[2],
+      yaw: from.yaw + shortestAngleDelta(from.yaw, poi.yaw),
+      pitch: poi.pitch,
+      dist: poi.dist,
+    };
+    this.fly = {
+      from,
+      to,
+      elapsed: 0,
+      duration,
+      resumeOrbit: !!poi.resumeOrbit,
+    };
+  }
+
+  flyToPoint(pt) {
+    this.breakAutoOrbit();
+    const from = { ...this.cur };
+    const targetDist = clamp(from.dist * 0.62, 34, 145);
+    this.fly = {
+      from,
+      to: {
+        targetX: clamp(pt.x, this.bounds.minX, this.bounds.maxX),
+        targetY: clamp(pt.y, this.bounds.minY, this.bounds.maxY),
+        targetZ: clamp(pt.z, this.bounds.minZ, this.bounds.maxZ),
+        yaw: from.yaw,
+        pitch: clamp(from.pitch, 0.16, 0.95),
+        dist: targetDist,
+      },
+      elapsed: 0,
+      duration: 1.25,
+      resumeOrbit: false,
+    };
+  }
+
+  // Pan horizontally along camera ground-projected forward & right axes
+  panLocal(rightDelta, forwardDelta) {
+    this.breakAutoOrbit();
+    const sinY = Math.sin(this.goal.yaw);
+    const cosY = Math.cos(this.goal.yaw);
+    // Right vector in XZ is (cosY, -sinY); Forward into screen is (-sinY, -cosY)
+    this.goal.targetX += cosY * rightDelta - sinY * forwardDelta;
+    this.goal.targetZ += -sinY * rightDelta - cosY * forwardDelta;
+    this.clampGoal();
+  }
+
+  orbitDelta(dYaw, dPitch) {
+    this.breakAutoOrbit();
+    this.goal.yaw += dYaw;
+    this.goal.pitch += dPitch;
+    this.clampGoal();
+  }
+
+  elevateDelta(dY) {
+    this.breakAutoOrbit();
+    this.goal.targetY += dY;
+    this.clampGoal();
+  }
+
+  zoomFactor(factor, cursorWorldPoint = null) {
+    this.breakAutoOrbit();
+    const oldDist = this.goal.dist;
+    const newDist = clamp(oldDist * factor, this.bounds.minDist, this.bounds.maxDist);
+    if (cursorWorldPoint && Math.abs(newDist - oldDist) > 1e-4) {
+      const pull = 1 - newDist / oldDist;
+      this.goal.targetX = lerp(this.goal.targetX, cursorWorldPoint.x, pull * 0.55);
+      this.goal.targetZ = lerp(this.goal.targetZ, cursorWorldPoint.z, pull * 0.55);
+    }
+    this.goal.dist = newDist;
+    this.clampGoal();
+  }
+
+  update(dt, viewportW, viewportH) {
+    const safeDt = Math.min(dt, 0.1);
+
+    if (this.fly) {
+      this.fly.elapsed += safeDt;
+      const raw = clamp(this.fly.elapsed / this.fly.duration, 0, 1);
+      // Quintic ease-in-out
+      const e = raw < 0.5
+        ? 16 * raw * raw * raw * raw * raw
+        : 1 - Math.pow(-2 * raw + 2, 5) / 2;
+
+      const f = this.fly.from;
+      const to = this.fly.to;
+      this.cur.targetX = lerp(f.targetX, to.targetX, e);
+      this.cur.targetY = lerp(f.targetY, to.targetY, e);
+      this.cur.targetZ = lerp(f.targetZ, to.targetZ, e);
+      this.cur.yaw     = lerp(f.yaw, to.yaw, e);
+      this.cur.pitch   = lerp(f.pitch, to.pitch, e);
+      // Logarithmic zoom easing (feels perceptually uniform across huge distance ratios)
+      this.cur.dist    = Math.exp(lerp(Math.log(f.dist), Math.log(to.dist), e));
+      this.goal = { ...this.cur };
+
+      if (raw >= 1) {
+        const resume = this.fly.resumeOrbit;
+        this.fly = null;
+        if (resume) {
+          this.autoOrbit = true;
+          this.orbitTime = 0;
+          this.orbitOrigin = { ...this.cur };
+        }
+      }
+    } else if (this.autoOrbit) {
+      this.orbitTime = (this.orbitTime + safeDt) % LOOP_DURATION;
+      const a = (this.orbitTime / LOOP_DURATION) * Math.PI * 2;
+      // Gentle periodic sweep relative to orbitOrigin (matches exact harbor loop when at overview!)
+      const isOverviewOrigin = Math.abs(this.orbitOrigin.dist - OVERVIEW_BASE.dist) < 20 &&
+                               Math.abs(this.orbitOrigin.targetX - OVERVIEW_BASE.target.x) < 12;
+      if (isOverviewOrigin) {
+        const p = orbitPoseAt(this.orbitTime);
+        this.cur = p;
+        this.goal = { ...p };
+      } else {
+        // Resumed from a custom pose: smooth continuous orbit around current focus!
+        this.cur.targetX = this.orbitOrigin.targetX;
+        this.cur.targetY = this.orbitOrigin.targetY;
+        this.cur.targetZ = this.orbitOrigin.targetZ;
+        this.cur.yaw     = this.orbitOrigin.yaw + 0.35 * Math.sin(a);
+        this.cur.pitch   = this.orbitOrigin.pitch + 0.022 * Math.sin(a);
+        this.cur.dist    = this.orbitOrigin.dist * (1.0 - 0.045 * Math.sin(a * 0.5));
+        this.goal = { ...this.cur };
+      }
+    } else {
+      // Exponential damping toward manual goal
+      const alpha = 1 - Math.exp(-10.5 * safeDt);
+      this.cur.targetX = lerp(this.cur.targetX, this.goal.targetX, alpha);
+      this.cur.targetY = lerp(this.cur.targetY, this.goal.targetY, alpha);
+      this.cur.targetZ = lerp(this.cur.targetZ, this.goal.targetZ, alpha);
+      this.cur.yaw     = lerp(this.cur.yaw,     this.goal.yaw,     alpha);
+      this.cur.pitch   = lerp(this.cur.pitch,   this.goal.pitch,   alpha);
+      this.cur.dist    = Math.exp(lerp(Math.log(this.cur.dist), Math.log(this.goal.dist), alpha));
+    }
+
+    // Smooth camera frustum offset when POI side panel opens/closes on desktop
+    const offAlpha = 1 - Math.exp(-11.0 * safeDt);
+    this.viewOffsetPx = lerp(this.viewOffsetPx, this.targetViewOffsetPx, offAlpha);
+    if (Math.abs(this.viewOffsetPx) > 0.25 && viewportW > 0 && viewportH > 0) {
+      // Shift view window right so rendered diorama shifts left into the open area
+      this.camera.setViewOffset(viewportW, viewportH, this.viewOffsetPx * 0.5, 0, viewportW, viewportH);
+    } else {
+      this.camera.clearViewOffset();
+    }
+
+    applySphericalCamera(this.camera, this.cur);
+  }
+}
+
+// ---------------- ui.js ----------------
+// ============================================================
+// Interactive Live UI & Input Bindings (strictly isolated from ?render=1)
+// Architectural Blue-Hour HUD:
+//  - Collapsible POI side panel (desktop) / bottom sheet (mobile <= 760px)
+//  - Active POI info card, 1-0 numeric shortcuts, Esc -> Overview,
+//    Space -> Pause/Resume orbit, H -> Keyboard shortcuts overlay
+//  - Crisp inline SVG icons (zero emojis), live SVG compass indicator
+//  - Keyboard (WASD/Arrows, Q/E, R/F, T/G, +/-, Shift), mouse drag/pan/wheel/dblclick,
+//    and touch 1-finger orbit + 2-finger pinch/drag
+// ============================================================
+
+
+const UI_STYLES = /* css */ `
+:root {
+  --bg-glass: rgba(9, 15, 30, 0.78);
+  --bg-glass-strong: rgba(7, 12, 25, 0.90);
+  --border-subtle: rgba(164, 196, 240, 0.16);
+  --border-active: rgba(246, 179, 108, 0.62);
+  --text-main: #edf2fb;
+  --text-muted: #98abc8;
+  --accent: #f3a962;
+  --accent-soft: rgba(243, 169, 98, 0.15);
+  --font-ui: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --panel-w: 288px;
+  --radius: 12px;
+}
+
+.ny-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--font-ui);
+  color: var(--text-main);
+  z-index: 10;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ny-hud * { box-sizing: border-box; }
+
+/* Top-left subtle title + compass cluster */
+.ny-topbar {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.ny-compass {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+.ny-compass:hover { border-color: var(--border-active); }
+.ny-compass svg { width: 26px; height: 26px; transition: transform 60ms linear; }
+
+.ny-badge {
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 10px;
+  padding: 7px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ny-badge-kicker {
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 600;
+}
+.ny-badge-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* Bottom-left active POI info card */
+.ny-info-card {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  max-width: 320px;
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  pointer-events: auto;
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+.ny-info-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.ny-info-district {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 600;
+}
+.ny-info-key {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255,255,255,0.04);
+}
+.ny-info-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0 0 4px;
+}
+.ny-info-blurb {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* Quick action toolbar (top-right when collapsed, or top of side panel) */
+.ny-fab-group {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  z-index: 20;
+  transition: right 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ny-hud.panel-open .ny-fab-group {
+  right: calc(var(--panel-w) + 28px);
+}
+
+.ny-icon-btn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-main);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.ny-icon-btn:hover {
+  border-color: var(--border-active);
+  background: var(--bg-glass-strong);
+}
+.ny-icon-btn.is-active {
+  border-color: var(--border-active);
+  color: var(--accent);
+}
+.ny-icon-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* Collapsible POI Side Panel (wide viewports) */
+.ny-panel {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: var(--panel-w);
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  overflow: hidden;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+.ny-hud:not(.panel-open) .ny-panel {
+  transform: translateX(calc(100% + 24px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ny-panel-head {
+  padding: 14px 14px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ny-panel-title {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.ny-panel-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.ny-panel-close:hover {
+  color: var(--text-main);
+  border-color: var(--border-subtle);
+  background: rgba(255,255,255,0.05);
+}
+
+.ny-poi-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ny-poi-list::-webkit-scrollbar { width: 5px; }
+.ny-poi-list::-webkit-scrollbar-thumb {
+  background: rgba(164, 196, 240, 0.22);
+  border-radius: 4px;
+}
+
+.ny-poi-btn {
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-main);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.ny-poi-btn:hover {
+  background: rgba(164, 196, 240, 0.08);
+  border-color: rgba(164, 196, 240, 0.14);
+}
+.ny-poi-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--border-active);
+}
+.ny-poi-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.ny-poi-name {
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ny-poi-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.ny-poi-btn.active .ny-poi-name { color: #ffdfb6; }
+.ny-poi-btn.active .ny-poi-sub { color: var(--accent); }
+.ny-poi-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.ny-poi-btn.active .ny-poi-kbd {
+  border-color: var(--border-active);
+  color: var(--accent);
+}
+
+.ny-panel-foot {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Compact Keyboard Shortcuts Overlay (toggled with H) */
+.ny-help-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 8, 18, 0.56);
+  backdrop-filter: blur(4px);
+  display: none;
+  place-items: center;
+  pointer-events: auto;
+  z-index: 40;
+}
+.ny-help-overlay.open { display: grid; }
+.ny-help-card {
+  width: min(440px, calc(100vw - 32px));
+  background: var(--bg-glass-strong);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+.ny-help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.ny-help-head h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+  letter-spacing: 0.01em;
+}
+.ny-help-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 14px;
+  font-size: 12px;
+}
+.ny-help-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(164, 196, 240, 0.08);
+}
+.ny-help-row span:first-child { color: var(--text-muted); }
+.ny-kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--accent);
+  background: rgba(243, 169, 98, 0.1);
+  border: 1px solid rgba(243, 169, 98, 0.3);
+  border-radius: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+/* Narrow viewports (mobile <= 760px): Bottom Sheet layout */
+@media (max-width: 760px) {
+  .ny-hud.panel-open .ny-fab-group { right: 16px; }
+  .ny-badge { display: none; }
+  .ny-info-card {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: none;
+  }
+  .ny-hud.panel-open .ny-info-card {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(10px);
+  }
+  .ny-panel {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    height: min(52vh, 360px);
+    border-radius: 16px;
+  }
+  .ny-hud:not(.panel-open) .ny-panel {
+    transform: translateY(calc(100% + 24px));
+  }
+  .ny-help-grid { grid-template-columns: 1fr; }
+}
+`;
+
+const SVG_ICONS = {
+  compass: `<svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+    <circle cx="14" cy="14" r="11" stroke-opacity="0.35"/>
+    <path d="M14 5 L17 14 L14 12.2 L11 14 Z" fill="#f3a962" stroke="none"/>
+    <path d="M14 23 L17 14 L14 15.8 L11 14 Z" fill="#8ca6cc" fill-opacity="0.55" stroke="none"/>
+  </svg>`,
+  play: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3.2 L12.8 8 L4.5 12.8 Z"/></svg>`,
+  pause: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3" width="3.2" height="10" rx="0.8"/><rect x="9.3" y="3" width="3.2" height="10" rx="0.8"/></svg>`,
+  list: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.2 H13.5 M2.5 8 H13.5 M2.5 11.8 H9.5"/></svg>`,
+  keys: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="3.5" width="12.4" height="9" rx="1.8"/><path d="M4.5 6.5 H5.5 M7.5 6.5 H8.5 M10.5 6.5 H11.5 M5 9.8 H11"/></svg>`,
+  close: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4 L12 12 M12 4 L4 12"/></svg>`,
+};
+
+function mountLiveUI(canvas, controller, raycastTargets) {
+  // Inject scoped CSS only in live mode
+  const styleEl = document.createElement('style');
+  styleEl.id = 'ny-live-ui-styles';
+  styleEl.textContent = UI_STYLES;
+  document.head.appendChild(styleEl);
+
+  const isWide = () => window.innerWidth > 760;
+  let panelOpen = isWide();
+  let helpOpen = false;
+
+  const hud = document.createElement('div');
+  hud.className = 'ny-hud' + (panelOpen ? ' panel-open' : '');
+  hud.innerHTML = `
+    <div class="ny-topbar">
+      <button class="ny-compass" id="ny-compass-btn" title="Reset orientation to Overview (Esc)" aria-label="Compass — click for Overview">
+        ${SVG_ICONS.compass}
+      </button>
+      <div class="ny-badge">
+        <span class="ny-badge-kicker">Blue Hour · Voxel Diorama</span>
+        <span class="ny-badge-title">New York Harbor</span>
+      </div>
+    </div>
+
+    <div class="ny-fab-group">
+      <button class="ny-icon-btn is-active" id="ny-orbit-btn" title="Pause / Resume Orbit (Space)" aria-label="Toggle auto-orbit">
+        <span id="ny-orbit-ico">${SVG_ICONS.pause}</span>
+        <span id="ny-orbit-lbl">Orbit</span>
+      </button>
+      <button class="ny-icon-btn" id="ny-help-btn" title="Keyboard Shortcuts (H)" aria-label="Keyboard shortcuts">
+        ${SVG_ICONS.keys}
+        <span>H</span>
+      </button>
+      <button class="ny-icon-btn" id="ny-panel-toggle" title="Toggle Landmarks Panel" aria-label="Toggle landmarks panel">
+        ${SVG_ICONS.list}
+        <span>Landmarks</span>
+      </button>
+    </div>
+
+    <aside class="ny-panel" id="ny-poi-panel" aria-label="Points of Interest">
+      <div class="ny-panel-head">
+        <span class="ny-panel-title">Points of Interest</span>
+        <button class="ny-panel-close" id="ny-panel-close" aria-label="Close panel">${SVG_ICONS.close}</button>
+      </div>
+      <div class="ny-poi-list" id="ny-poi-list"></div>
+      <div class="ny-panel-foot">
+        <span>Keys 1–0 · Esc Overview</span>
+        <span>Shift to boost</span>
+      </div>
+    </aside>
+
+    <div class="ny-info-card" id="ny-info-card">
+      <div class="ny-info-meta">
+        <span class="ny-info-district" id="ny-info-district"></span>
+        <span class="ny-info-key" id="ny-info-key"></span>
+      </div>
+      <h1 class="ny-info-name" id="ny-info-name"></h1>
+      <p class="ny-info-blurb" id="ny-info-blurb"></p>
+    </div>
+
+    <div class="ny-help-overlay" id="ny-help-overlay" role="dialog" aria-modal="true" aria-label="Navigation Controls">
+      <div class="ny-help-card">
+        <div class="ny-help-head">
+          <h2>Navigation & Shortcuts</h2>
+          <button class="ny-panel-close" id="ny-help-close" aria-label="Close shortcuts">${SVG_ICONS.close}</button>
+        </div>
+        <div class="ny-help-grid">
+          <div class="ny-help-row"><span>Pan city</span><span class="ny-kbd">W A S D / Arrows</span></div>
+          <div class="ny-help-row"><span>Orbit yaw</span><span class="ny-kbd">Q / E</span></div>
+          <div class="ny-help-row"><span>Adjust pitch</span><span class="ny-kbd">R / F</span></div>
+          <div class="ny-help-row"><span>Target altitude</span><span class="ny-kbd">T / G</span></div>
+          <div class="ny-help-row"><span>Zoom in / out</span><span class="ny-kbd">+ / − / Wheel</span></div>
+          <div class="ny-help-row"><span>Speed boost</span><span class="ny-kbd">Hold Shift</span></div>
+          <div class="ny-help-row"><span>Fly to landmark</span><span class="ny-kbd">1 – 9, 0</span></div>
+          <div class="ny-help-row"><span>Return Overview</span><span class="ny-kbd">Esc</span></div>
+          <div class="ny-help-row"><span>Pause / Resume</span><span class="ny-kbd">Space</span></div>
+          <div class="ny-help-row"><span>Shortcuts</span><span class="ny-kbd">H</span></div>
+          <div class="ny-help-row"><span>Mouse orbit / pan</span><span class="ny-kbd">L-Drag / R-Drag</span></div>
+          <div class="ny-help-row"><span>Focus point</span><span class="ny-kbd">Double-Click</span></div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(hud);
+
+  const poiListEl = hud.querySelector('#ny-poi-list');
+  const infoDistrictEl = hud.querySelector('#ny-info-district');
+  const infoKeyEl = hud.querySelector('#ny-info-key');
+  const infoNameEl = hud.querySelector('#ny-info-name');
+  const infoBlurbEl = hud.querySelector('#ny-info-blurb');
+  const compassSvg = hud.querySelector('#ny-compass-btn svg');
+  const orbitBtn = hud.querySelector('#ny-orbit-btn');
+  const orbitIco = hud.querySelector('#ny-orbit-ico');
+  const orbitLbl = hud.querySelector('#ny-orbit-lbl');
+  const helpOverlay = hud.querySelector('#ny-help-overlay');
+  const helpBtn = hud.querySelector('#ny-help-btn');
+  const panelToggleBtn = hud.querySelector('#ny-panel-toggle');
+
+  const poiButtons = new Map();
+
+  function syncInfoCard(poi) {
+    infoDistrictEl.textContent = poi.district;
+    infoKeyEl.textContent = `Key ${poi.key}`;
+    infoNameEl.textContent = poi.name;
+    infoBlurbEl.textContent = poi.blurb;
+    for (const [id, btn] of poiButtons) {
+      btn.classList.toggle('active', id === poi.id);
+    }
+  }
+
+  function syncOrbitButton() {
+    orbitBtn.classList.toggle('is-active', controller.autoOrbit);
+    orbitIco.innerHTML = controller.autoOrbit ? SVG_ICONS.pause : SVG_ICONS.play;
+    orbitLbl.textContent = controller.autoOrbit ? 'Orbit' : 'Paused';
+  }
+
+  function syncPanelOffset() {
+    const px = panelOpen && isWide() ? 288 : 0;
+    controller.setPanelOffset(px);
+  }
+
+  function setPanelOpen(open) {
+    panelOpen = open;
+    hud.classList.toggle('panel-open', panelOpen);
+    panelToggleBtn.classList.toggle('is-active', panelOpen);
+    syncPanelOffset();
+  }
+
+  function setHelpOpen(open) {
+    helpOpen = open;
+    helpOverlay.classList.toggle('open', helpOpen);
+    helpBtn.classList.toggle('is-active', helpOpen);
+  }
+
+  function selectPoi(poi) {
+    controller.flyToPoi(poi);
+    syncInfoCard(poi);
+    syncOrbitButton();
+    if (!isWide()) setPanelOpen(false);
+  }
+
+  // Populate POI buttons
+  for (const poi of POIS) {
+    const btn = document.createElement('button');
+    btn.className = 'ny-poi-btn';
+    btn.dataset.poi = poi.id;
+    btn.innerHTML = `
+      <span class="ny-poi-text">
+        <span class="ny-poi-name">${poi.name}</span>
+        <span class="ny-poi-sub">${poi.district}</span>
+      </span>
+      <span class="ny-poi-kbd">${poi.key}</span>
+    `;
+    btn.addEventListener('click', () => selectPoi(poi));
+    poiListEl.appendChild(btn);
+    poiButtons.set(poi.id, btn);
+  }
+
+  syncInfoCard(POIS[0]);
+  syncOrbitButton();
+  setPanelOpen(panelOpen);
+
+  // Topbar / button events
+  hud.querySelector('#ny-compass-btn').addEventListener('click', () => selectPoi(POIS[0]));
+  orbitBtn.addEventListener('click', () => {
+    controller.toggleAutoOrbit();
+    syncOrbitButton();
+  });
+  panelToggleBtn.addEventListener('click', () => setPanelOpen(!panelOpen));
+  hud.querySelector('#ny-panel-close').addEventListener('click', () => setPanelOpen(false));
+  helpBtn.addEventListener('click', () => setHelpOpen(!helpOpen));
+  hud.querySelector('#ny-help-close').addEventListener('click', () => setHelpOpen(false));
+  helpOverlay.addEventListener('click', (e) => {
+    if (e.target === helpOverlay) setHelpOpen(false);
+  });
+
+  // ============================================================
+  // Keyboard navigation state
+  // ============================================================
+  const keysDown = new Set();
+  const keyMap = new Map(POIS.map((p) => [p.key, p]));
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    const k = e.key;
+
+    if (k === 'Escape') {
+      if (helpOpen) setHelpOpen(false);
+      else selectPoi(POIS[0]);
+      return;
+    }
+    if (k === 'h' || k === 'H') {
+      setHelpOpen(!helpOpen);
+      return;
+    }
+    if (k === ' ') {
+      e.preventDefault();
+      controller.toggleAutoOrbit();
+      syncOrbitButton();
+      return;
+    }
+    if (keyMap.has(k) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      selectPoi(keyMap.get(k));
+      return;
+    }
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) {
+      e.preventDefault();
+    }
+    keysDown.add(e.code);
+  });
+
+  window.addEventListener('keyup', (e) => {
+    keysDown.delete(e.code);
+  });
+  window.addEventListener('blur', () => keysDown.clear());
+  window.addEventListener('resize', () => syncPanelOffset());
+
+  // ============================================================
+  // Mouse & Touch Controls (left-orbit, right-pan, wheel-to-cursor,
+  // double-click raycast focus, touch 1-finger orbit & 2-finger pinch/pan)
+  // ============================================================
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -4);
+  const hitPt = new THREE.Vector3();
+
+  function cursorToGround(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, controller.camera);
+    groundPlane.constant = -controller.goal.targetY;
+    return raycaster.ray.intersectPlane(groundPlane, hitPt) ? hitPt.clone() : null;
+  }
+
+  let dragMode = null; // 'orbit' | 'pan'
+  let lastX = 0, lastY = 0;
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button === 0) dragMode = 'orbit';
+    else if (e.button === 2 || e.button === 1) dragMode = 'pan';
+    else return;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    controller.breakAutoOrbit();
+    syncOrbitButton();
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragMode) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    if (dragMode === 'orbit') {
+      controller.orbitDelta(-dx * 0.0055, dy * 0.0045);
+    } else if (dragMode === 'pan') {
+      const scale = controller.goal.dist * 0.0014;
+      controller.panLocal(-dx * scale, -dy * scale);
+    }
+  });
+
+  window.addEventListener('mouseup', () => { dragMode = null; });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = Math.exp(e.deltaY * 0.0011);
+    const pt = cursorToGround(e.clientX, e.clientY);
+    controller.zoomFactor(factor, pt);
+    syncOrbitButton();
+  }, { passive: false });
+
+  canvas.addEventListener('dblclick', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, controller.camera);
+    const hits = raycaster.intersectObjects(raycastTargets, true);
+    if (hits.length > 0) {
+      controller.flyToPoint(hits[0].point);
+      syncOrbitButton();
+    } else {
+      const gp = cursorToGround(e.clientX, e.clientY);
+      if (gp) {
+        controller.flyToPoint(gp);
+        syncOrbitButton();
+      }
+    }
+  });
+
+  // Touch controls
+  let touchPrevDist = 0;
+  let touchPrevMid = { x: 0, y: 0 };
+  let touchSingle = { x: 0, y: 0 };
+
+  canvas.addEventListener('touchstart', (e) => {
+    controller.breakAutoOrbit();
+    syncOrbitButton();
+    if (e.touches.length === 1) {
+      touchSingle = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    } else if (e.touches.length === 2) {
+      const a = e.touches[0], b = e.touches[1];
+      touchPrevDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      touchPrevMid = { x: (a.clientX + b.clientX) * 0.5, y: (a.clientY + b.clientY) * 0.5 };
+    }
+  }, { passive: true });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1) {
+      const dx = e.touches[0].clientX - touchSingle.x;
+      const dy = e.touches[0].clientY - touchSingle.y;
+      touchSingle = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      controller.orbitDelta(-dx * 0.006, dy * 0.005);
+    } else if (e.touches.length === 2) {
+      const a = e.touches[0], b = e.touches[1];
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const mid = { x: (a.clientX + b.clientX) * 0.5, y: (a.clientY + b.clientY) * 0.5 };
+      if (touchPrevDist > 10 && d > 10) {
+        controller.zoomFactor(touchPrevDist / d);
+      }
+      const scale = controller.goal.dist * 0.0015;
+      controller.panLocal(-(mid.x - touchPrevMid.x) * scale, -(mid.y - touchPrevMid.y) * scale);
+      touchPrevDist = d;
+      touchPrevMid = mid;
+    }
+  }, { passive: false });
+
+  // ============================================================
+  // Per-frame keyboard polling + compass rotation update
+  // ============================================================
+  function step(dt) {
+    if (keysDown.size > 0) {
+      const boost = (keysDown.has('ShiftLeft') || keysDown.has('ShiftRight')) ? 2.4 : 1.0;
+      const panSpeed = controller.cur.dist * 0.55 * boost * dt;
+      const rotSpeed = 1.25 * boost * dt;
+      const altSpeed = 32.0 * boost * dt;
+
+      let right = 0, fwd = 0;
+      if (keysDown.has('KeyW') || keysDown.has('ArrowUp'))    fwd += 1;
+      if (keysDown.has('KeyS') || keysDown.has('ArrowDown'))  fwd -= 1;
+      if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) right += 1;
+      if (keysDown.has('KeyA') || keysDown.has('ArrowLeft'))  right -= 1;
+      if (right !== 0 || fwd !== 0) {
+        controller.panLocal(right * panSpeed, fwd * panSpeed);
+        syncOrbitButton();
+      }
+
+      if (keysDown.has('KeyQ')) { controller.orbitDelta(-rotSpeed, 0); syncOrbitButton(); }
+      if (keysDown.has('KeyE')) { controller.orbitDelta( rotSpeed, 0); syncOrbitButton(); }
+      if (keysDown.has('KeyR')) { controller.orbitDelta(0,  rotSpeed * 0.8); syncOrbitButton(); }
+      if (keysDown.has('KeyF')) { controller.orbitDelta(0, -rotSpeed * 0.8); syncOrbitButton(); }
+      if (keysDown.has('KeyT')) { controller.elevateDelta( altSpeed); syncOrbitButton(); }
+      if (keysDown.has('KeyG')) { controller.elevateDelta(-altSpeed); syncOrbitButton(); }
+      if (keysDown.has('Equal') || keysDown.has('NumpadAdd')) {
+        controller.zoomFactor(Math.exp(-1.2 * boost * dt));
+        syncOrbitButton();
+      }
+      if (keysDown.has('Minus') || keysDown.has('NumpadSubtract')) {
+        controller.zoomFactor(Math.exp( 1.2 * boost * dt));
+        syncOrbitButton();
+      }
+    }
+
+    // Rotate subtle compass indicator to track camera yaw (North = -Z = yaw 0)
+    const deg = (controller.cur.yaw * 180) / Math.PI;
+    compassSvg.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    syncOrbitButton();
+  }
+
+  return { step, setPanelOpen, selectPoi };
+}
+
+// ---------------- main.js ----------------
+// ============================================================
+// Main Entrypoint: Scene Assembly, Post-Processing (ACES + Restrained Bloom
+// + MSAA), Deterministic ?render=1 Mode (window.renderAt(t)) & Live Mode
+// ============================================================
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+const params = new URLSearchParams(window.location.search);
+const RENDER_MODE = params.get('render') === '1';
+
+// 1. Renderer setup (clean AA, ACES Filmic, preserveDrawingBuffer in render mode)
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: RENDER_MODE,
+});
+renderer.setPixelRatio(RENDER_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+// 2. Scene & Camera
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 1.0, 1200);
+
+// 3. Build Voxel World (deterministic grid)
+const GRID_BOUNDS = { minX: -74, maxX: 86, minY: -46, maxY: 102, minZ: -102, maxZ: 94 };
+const grid = new VoxelGrid(
+  GRID_BOUNDS.minX, GRID_BOUNDS.maxX,
+  GRID_BOUNDS.minY, GRID_BOUNDS.maxY,
+  GRID_BOUNDS.minZ, GRID_BOUNDS.maxZ
+);
+
+buildIsland(grid);
+const { steamVents } = buildCityFabric(grid);
+buildDumboWaterfront(grid);
+const lakeCells = buildCentralPark(grid);
+buildTimesSquare(grid);
+buildLibertyIsland(grid);
+buildOneWTC(grid);
+buildBrooklynBridge(grid);
+buildEmpireState(grid);
+buildChrysler(grid);
+
+const voxelMeshes = grid.buildMeshes();
+const worldGroup = new THREE.Group();
+worldGroup.add(voxelMeshes.matteMesh, voxelMeshes.glassMesh, voxelMeshes.emissiveMesh);
+
+// Add high-detail sub-voxel Statue of Liberty, Brooklyn Bridge cables, and Times Square animated screens
+const libertyStatue = buildStatueOfLibertyMesh();
+worldGroup.add(libertyStatue.group);
+worldGroup.add(buildBrooklynBridgeCables());
+const tsScreens = buildTimesSquareScreens();
+worldGroup.add(tsScreens.group);
+
+scene.add(worldGroup);
+
+// 4. Water, Waterfalls, Life Systems & Blue-Hour Atmosphere
+const waterSystem = buildWaterSystem(GRID_BOUNDS, lakeCells);
+scene.add(waterSystem.group);
+
+const lifeSystem = buildLifeSystems(steamVents);
+scene.add(lifeSystem.group);
+
+buildAtmosphere(scene, renderer, libertyStatue.torchWorldPos);
+
+// 5. Deterministic Post-Processing Pipeline (MSAA RenderTarget + Restrained Bloom + ACES Output)
+function createComposer(w, h) {
+  const pr = RENDER_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  const rt = new THREE.WebGLRenderTarget(Math.floor(w * pr), Math.floor(h * pr), {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  });
+  const comp = new EffectComposer(renderer, rt);
+  comp.setPixelRatio(pr);
+  comp.setSize(w, h);
+
+  const renderPass = new RenderPass(scene, camera);
+  comp.addPass(renderPass);
+
+  // Restrained bloom: makes lit crowns, torch, Times Square, bridge lamps & window highlights glow softly
+  const bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(w, h),
+    0.26,  // restrained cinema bloom
+    0.38,  // soft radius
+    0.90   // high threshold so stone, water & billboards stay crisp
+  );
+  comp.addPass(bloomPass);
+
+  const outputPass = new OutputPass();
+  comp.addPass(outputPass);
+  return { comp, bloomPass };
+}
+
+let { comp: composer, bloomPass } = createComposer(window.innerWidth, window.innerHeight);
+
+// Update all deterministic animated elements to exact time t (seconds)
+function poseWorldAt(t) {
+  // Normalize t modulo 12.0 so renderAt(12) === renderAt(0) down to the last bit!
+  const wrapped = ((t % LOOP_DURATION) + LOOP_DURATION) % LOOP_DURATION;
+  const cleanT = Math.abs(wrapped - LOOP_DURATION) < 1e-9 || Math.abs(wrapped) < 1e-9 ? 0 : wrapped;
+  lifeSystem.update(cleanT);
+  tsScreens.update(cleanT);
+  waterSystem.update(cleanT, camera.position, lifeSystem.boat0Pos, lifeSystem.boat1Pos);
+}
+
+// ============================================================
+// Branch strictly between ?render=1 (clean, zero UI/listeners) and Live mode
+// ============================================================
+if (RENDER_MODE) {
+  // Zero UI, zero input listeners, zero rAF.
+  // Pose frame 0 immediately and expose synchronous deterministic window.renderAt(t).
+  window.renderAt = function renderAt(t) {
+    const wrapped = ((t % LOOP_DURATION) + LOOP_DURATION) % LOOP_DURATION;
+    const cleanT = Math.abs(wrapped - LOOP_DURATION) < 1e-9 || Math.abs(wrapped) < 1e-9 ? 0 : wrapped;
+    const pose = orbitPoseAt(cleanT);
+    camera.clearViewOffset();
+    applySphericalCamera(camera, pose);
+    camera.updateMatrixWorld(true);
+    poseWorldAt(cleanT);
+    composer.render();
+  };
+
+  window.renderAt(0);
+  window.__NY_READY__ = {
+    mode: 'render',
+    voxels: voxelMeshes.stats.solidCount,
+    faces: voxelMeshes.stats.faceCount,
+  };
+} else {
+  const controller = new LiveCameraController(camera);
+  const ui = mountLiveUI(renderer.domElement, controller, [
+    voxelMeshes.matteMesh,
+    voxelMeshes.glassMesh,
+    waterSystem.group,
+  ]);
+
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+    composer.setSize(w, h);
+    bloomPass.resolution.set(w, h);
+  });
+
+  // Expose light inspection handle for automated live-mode QA testing
+  window.__NY_LIVE__ = {
+    controller,
+    ui,
+    getState: () => ({
+      autoOrbit: controller.autoOrbit,
+      activePoi: controller.activePoiId,
+      pose: { ...controller.cur },
+      viewOffsetPx: controller.viewOffsetPx,
+    }),
+  };
+
+  let lastNow = performance.now();
+  let worldTime = 0;
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min((now - lastNow) * 0.001, 0.1);
+    lastNow = now;
+    worldTime = (worldTime + dt) % LOOP_DURATION;
+
+    ui.step(dt);
+    controller.update(dt, window.innerWidth, window.innerHeight);
+    camera.updateMatrixWorld(true);
+    poseWorldAt(worldTime);
+    composer.render();
+  }
+
+  controller.update(0, window.innerWidth, window.innerHeight);
+  poseWorldAt(0);
+  composer.render();
+  window.__NY_READY__ = {
+    mode: 'live',
+    voxels: voxelMeshes.stats.solidCount,
+    faces: voxelMeshes.stats.faceCount,
+  };
+  requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
