@@ -46,8 +46,8 @@ export const MethodologyView: React.FC = () => {
               </li>
               <li>
                 <strong>Ejecución verificable:</strong> las escenas HTML/3D pueden abrirse en vivo
-                en sandbox aislado y las aplicaciones con servidor (como CodeLens Live) incluyen
-                capturas reales y su código fuente inspeccionable.
+                en sandbox aislado y los archivos fuente se inspeccionan directamente desde el
+                navegador o en GitHub.
               </li>
             </ul>
           </div>

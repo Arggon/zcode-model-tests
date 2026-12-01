@@ -82,7 +82,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar pruebas (Nueva York, Pelícano, Aurora, CodeLens) o modelos (GLM-5.4…)"
+            placeholder="Buscar pruebas (Nueva York, Pelícano…) o modelos (GLM-5.4, GLM-5.3…)"
             aria-label="Buscar pruebas o modelos"
           />
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Cerrar búsqueda">

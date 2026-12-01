@@ -97,7 +97,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               <span className="telemetry-label">Modelos evaluados</span>
             </div>
             <div className="telemetry-cell">
-              <span className="telemetry-value">38</span>
+              <span className="telemetry-value">32</span>
               <span className="telemetry-label">Artefactos verificados</span>
             </div>
             <div className="telemetry-cell">

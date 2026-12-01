@@ -10,13 +10,17 @@ interface BenchmarkGridProps {
   initialModelFilter?: string | null;
 }
 
-const CATEGORIES: { id: 'all' | BenchmarkCategory; label: string }[] = [
+const ALL_CATEGORIES: { id: 'all' | BenchmarkCategory; label: string }[] = [
   { id: 'all', label: 'Todas' },
   { id: '3d-webgl', label: '3D / WebGL' },
   { id: 'svg-animation', label: 'SVG / Animación' },
   { id: 'generative-art', label: 'Arte generativo' },
   { id: 'fullstack-engineering', label: 'Ingeniería Full-Stack' },
 ];
+
+const CATEGORIES = ALL_CATEGORIES.filter(
+  (c) => c.id === 'all' || BENCHMARKS.some((b) => b.category === c.id)
+);
 
 const CardPreview: React.FC<{ benchmark: Benchmark }> = ({ benchmark }) => {
   if (benchmark.viewerKind === 'voxel-3d') {
@@ -73,12 +77,14 @@ const CardPreview: React.FC<{ benchmark: Benchmark }> = ({ benchmark }) => {
   }
 
   return (
-    <img
-      className="card-preview-single"
-      src={assetUrl('media/aurora/preview.png')}
-      alt={`Captura real de ${benchmark.shortTitle}`}
-      loading="lazy"
-    />
+    <div className="card-preview-aurora">
+      <span className="mono" style={{ fontSize: '0.72rem', letterSpacing: '0.08em', opacity: 0.78 }}>
+        SANDBOX INTERACTIVO
+      </span>
+      <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 600 }}>
+        {benchmark.shortTitle}
+      </div>
+    </div>
   );
 };
 

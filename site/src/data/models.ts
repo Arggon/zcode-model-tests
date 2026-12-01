@@ -49,39 +49,6 @@ export const MODELS: ModelProfile[] = [
     ],
     repoFolder: 'ZAI/GLM-5.3-Flash',
   },
-  {
-    id: 'inkling-2-mini',
-    name: 'Inkling-2-mini',
-    provider: 'Inkling',
-    family: 'Inkling-2',
-    tier: 'Compacto',
-    accentDot: '#6ea8fe',
-    summary:
-      'Modelo compacto probado en arte generativo autocontenido. Entregó Aurora, una aplicación de un solo archivo HTML (18 KB) sin dependencias, con RNG reproducible mulberry32, presets cromáticos, exportación PNG y soporte HiDPI.',
-    strengths: [
-      'Cero dependencias externas en un entregable ultraligero de 18 KB',
-      'Rigor técnico: semilla reproducible visible, HiDPI y controles en vivo',
-      'Interfaz responsive verificada en Chromium headless',
-    ],
-    repoFolder: 'Inkling-2-mini',
-  },
-  {
-    id: 'hungergdemo',
-    name: 'Modelo por etiquetar',
-    provider: 'Pendiente',
-    family: 'HungerGDemo',
-    tier: 'Full-Stack',
-    accentDot: '#9da3ae',
-    unlabeled: true,
-    summary:
-      'Carpeta HungerGDemo sin identificador de modelo registrado aún. Generó CodeLens Live: una aplicación Node.js completa sin dependencias externas que analiza código JS, dibuja el grafo de dependencias, aplica parches seguros y ejecuta tests reales con node --test.',
-    strengths: [
-      'Full-stack cero dependencias (server.mjs + motor compartido + frontend + 5 tests propios)',
-      'Flujo real analizar → corregir → verificar con ejecución aislada de node --test',
-      'Diseño de interfaz pulido y accesible en español con diffs antes/después',
-    ],
-    repoFolder: 'HungerGDemo',
-  },
 ];
 
 export const MODELS_BY_ID: Record<string, ModelProfile> = Object.fromEntries(

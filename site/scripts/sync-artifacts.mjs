@@ -51,16 +51,6 @@ const ARTIFACT_MAP = [
   // Pelican on a Bicycle — GLM-5.4
   ['ZAI/GLM-5.4/pelican-bicycle-v2.svg', 'pelican-bicycle/glm-5-4/pelican-bicycle-v2.svg'],
   ['ZAI/GLM-5.4/pelican-bicycle-v2-animated.svg', 'pelican-bicycle/glm-5-4/pelican-bicycle-v2-animated.svg'],
-
-  // Aurora Generative Lab — Inkling-2-mini
-  ['Inkling-2-mini/index.html', 'aurora-generative/inkling-2-mini/index.html'],
-  ['Inkling-2-mini/README.md', 'aurora-generative/inkling-2-mini/README.md'],
-
-  // CodeLens Live — HungerGDemo (archivos de inspección de código)
-  ['HungerGDemo/README.md', 'codelens-live/hungergdemo/README.md'],
-  ['HungerGDemo/shared/analyzer.mjs', 'codelens-live/hungergdemo/analyzer.mjs'],
-  ['HungerGDemo/server.mjs', 'codelens-live/hungergdemo/server.mjs'],
-  ['HungerGDemo/tests/analyzer.test.mjs', 'codelens-live/hungergdemo/analyzer.test.mjs'],
 ];
 
 const checkOnly = process.argv.includes('--check');
