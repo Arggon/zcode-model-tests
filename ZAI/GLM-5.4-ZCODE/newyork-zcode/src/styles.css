@@ -1,0 +1,515 @@
+/* Editorial Blue-Hour Glass UI — Mounted ONLY in live interactive mode (never in ?render=1) */
+:root {
+  --bg-glass: rgba(10, 17, 34, 0.78);
+  --bg-glass-strong: rgba(8, 14, 29, 0.90);
+  --bg-hover: rgba(255, 255, 255, 0.075);
+  --bg-active: rgba(244, 162, 97, 0.16);
+  --border-subtle: rgba(180, 206, 245, 0.16);
+  --border-active: rgba(244, 162, 97, 0.58);
+  --text-primary: #eef3fb;
+  --text-secondary: #9fb2ce;
+  --text-muted: #6c80a0;
+  --accent-peach: #f4a261;
+  --accent-gold: #ffd180;
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-sm: 7px;
+  --panel-w: 308px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #060d1f;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+canvas#nyc-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+  cursor: grab;
+}
+canvas#nyc-canvas:active { cursor: grabbing; }
+
+/* Live UI Shell */
+.hud-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  user-select: none;
+}
+
+.hud-root button,
+.hud-root .interactive {
+  pointer-events: auto;
+}
+
+/* Top-Left Compass + Brand Pill */
+.hud-top-left {
+  position: fixed;
+  top: 18px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.compass-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color 0.2s var(--ease-out), background 0.2s var(--ease-out), transform 0.2s var(--ease-out);
+}
+.compass-btn:hover {
+  border-color: var(--border-active);
+  background: var(--bg-glass-strong);
+}
+.compass-btn svg {
+  width: 28px;
+  height: 28px;
+  transition: transform 0.08s linear;
+}
+
+.brand-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.brand-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.brand-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border-subtle);
+}
+.brand-sub {
+  font-size: 11.5px;
+  color: var(--accent-peach);
+  letter-spacing: 0.03em;
+}
+
+/* Top-Right Compact Controls (Orbit Play/Pause, Shortcuts, Panel Toggle) */
+.hud-top-right {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: transform 0.35s var(--ease-out);
+}
+.hud-root.panel-open .hud-top-right {
+  transform: translateX(calc(-1 * var(--panel-w) - 14px));
+}
+
+.icon-pill-btn {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: border-color 0.2s var(--ease-out), background 0.2s var(--ease-out);
+}
+.icon-pill-btn:hover {
+  border-color: var(--border-active);
+  background: var(--bg-glass-strong);
+}
+.icon-pill-btn.active {
+  border-color: var(--border-active);
+  background: rgba(12, 20, 40, 0.88);
+  color: var(--accent-gold);
+}
+.icon-pill-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+/* Bottom-Left Active POI Info Card */
+.poi-info-card {
+  position: fixed;
+  bottom: 20px;
+  left: 18px;
+  max-width: 340px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(2, 6, 18, 0.42);
+  transition: opacity 0.25s var(--ease-out), transform 0.25s var(--ease-out);
+}
+.poi-info-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-peach);
+  margin-bottom: 5px;
+}
+.poi-info-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(244, 162, 97, 0.18);
+  border: 1px solid rgba(244, 162, 97, 0.42);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent-gold);
+}
+.poi-info-title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  margin: 0 0 5px;
+}
+.poi-info-desc {
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+/* Collapsible POI Side Panel (Desktop) */
+.poi-panel {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  bottom: 18px;
+  width: var(--panel-w);
+  border-radius: var(--radius-lg);
+  background: var(--bg-glass-strong);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 48px rgba(2, 6, 18, 0.55);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+  transform: translateX(0);
+  opacity: 1;
+  transition: transform 0.35s var(--ease-out), opacity 0.25s var(--ease-out);
+}
+.hud-root:not(.panel-open) .poi-panel {
+  transform: translateX(calc(100% + 24px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.poi-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 15px 16px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.poi-panel-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.poi-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.poi-panel-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.panel-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.panel-close-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+.panel-close-btn svg { width: 16px; height: 16px; }
+
+.poi-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(160, 190, 230, 0.25) transparent;
+}
+
+.poi-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: background 0.18s var(--ease-out), border-color 0.18s var(--ease-out);
+}
+.poi-item:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-subtle);
+}
+.poi-item.active {
+  background: var(--bg-active);
+  border-color: var(--border-active);
+}
+
+.poi-key {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.poi-item.active .poi-key {
+  background: rgba(244, 162, 97, 0.22);
+  border-color: rgba(244, 162, 97, 0.55);
+  color: var(--accent-gold);
+}
+
+.poi-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.poi-item-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.poi-item-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.poi-item-arrow {
+  width: 14px;
+  height: 14px;
+  color: var(--text-muted);
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity 0.18s, transform 0.18s, color 0.18s;
+}
+.poi-item:hover .poi-item-arrow,
+.poi-item.active .poi-item-arrow {
+  opacity: 1;
+  transform: translateX(0);
+  color: var(--accent-peach);
+}
+
+.poi-panel-footer {
+  padding: 11px 14px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.poi-panel-footer kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+/* Compact Keyboard Shortcuts Overlay (toggled with H) */
+.shortcuts-overlay {
+  position: fixed;
+  top: 72px;
+  left: 18px;
+  width: 318px;
+  padding: 15px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-glass-strong);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 44px rgba(2, 6, 18, 0.56);
+  pointer-events: auto;
+  opacity: 0;
+  transform: translateY(-6px);
+  visibility: hidden;
+  transition: opacity 0.2s var(--ease-out), transform 0.2s var(--ease-out), visibility 0.2s;
+}
+.shortcuts-overlay.visible {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+}
+.shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 11px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.shortcuts-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-peach);
+}
+.shortcuts-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 7px 12px;
+  align-items: center;
+  font-size: 12px;
+}
+.shortcuts-grid kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.shortcuts-grid span {
+  color: var(--text-secondary);
+}
+
+/* Narrow Viewports / Mobile Bottom Sheet */
+@media (max-width: 768px) {
+  .brand-pill { display: none; }
+  .hud-root.panel-open .hud-top-right { transform: none; }
+  .hud-top-left { top: 12px; left: 12px; }
+  .hud-top-right { top: 12px; right: 12px; gap: 6px; }
+  .icon-pill-btn .btn-label { display: none; }
+  .icon-pill-btn { padding: 0 10px; height: 36px; }
+
+  .poi-info-card {
+    left: 12px;
+    right: 12px;
+    bottom: 14px;
+    max-width: none;
+    padding: 12px 14px;
+  }
+  .hud-root.panel-open .poi-info-card {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(10px);
+  }
+
+  .poi-panel {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    max-height: 56vh;
+    border-radius: 16px;
+    transform: translateY(0);
+  }
+  .hud-root:not(.panel-open) .poi-panel {
+    transform: translateY(calc(100% + 20px));
+  }
+  .poi-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .poi-item {
+    padding: 8px 9px;
+    grid-template-columns: 22px 1fr;
+    gap: 8px;
+  }
+  .poi-item-arrow { display: none; }
+  .shortcuts-overlay {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    top: 60px;
+  }
+}
