@@ -8,7 +8,8 @@ const REPO_ROOT = path.resolve(SITE_DIR, '..');
 const OUT_ROOT = path.join(SITE_DIR, 'public', 'artifacts');
 const GENERATED_JSON = path.join(SITE_DIR, 'src', 'data', 'generated-catalog.json');
 
-const IGNORED_TOP_DIRS = new Set(['site', 'node_modules', '.git', '.github', 'dist', 'build']);
+// `prompts/` es la biblioteca de prompts fijos (sin entregas): no es un proveedor de modelos.
+const IGNORED_TOP_DIRS = new Set(['site', 'prompts', 'node_modules', '.git', '.github', 'dist', 'build']);
 const IGNORED_SUB_DIRS = new Set(['node_modules', '.cache', '.git', '.zcode', 'preview', 'dist', '__pycache__']);
 
 const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov']);
@@ -212,8 +213,14 @@ function discoverSubfolderSubmission(provider, modelFolder, modelInfo, testDirNa
     };
   });
 
-  // Video principal + secundarios
+  // Video principal + secundarios. benchmark.json puede designarlo con "primaryVideo"
+  // (útil cuando hay varias variantes: _x, -sound, comparison…); si no, se usa la heurística.
+  const primaryVideo = typeof manifest?.primaryVideo === 'string' ? manifest.primaryVideo : null;
   videos.sort((a, b) => {
+    if (primaryVideo) {
+      if (a.name === primaryVideo) return -1;
+      if (b.name === primaryVideo) return 1;
+    }
     if (a.name === 'new-york.mp4') return -1;
     if (b.name === 'new-york.mp4') return 1;
     return a.name.localeCompare(b.name);
