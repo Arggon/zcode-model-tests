@@ -1,0 +1,93 @@
+:root {
+  --font-display: 'Space Grotesk Variable', 'Space Grotesk', 'Segoe UI', sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --font-body: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-enter: 240ms;
+
+  --container-max: 1320px;
+  --header-h: 58px;
+}
+
+:root,
+[data-theme='dark'] {
+  --bg: #0c0d0f;
+  --bg-subtle: #101216;
+  --surface: #14161b;
+  --surface-elevated: #1b1e25;
+  --surface-hover: #21252e;
+  --fg: #f1f2f4;
+  --fg-secondary: #a1a8b6;
+  --muted: #707887;
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --ring-shadow: 0 0 0 1px rgba(255, 255, 255, 0.085);
+  --card-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+  --card-shadow-hover: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 14px 32px -12px rgba(0, 0, 0, 0.65);
+
+  --accent: #ff6b4a;
+  --accent-hover: #ff7f62;
+  --accent-fg: #0c0d0f;
+  --accent-soft: rgba(255, 107, 74, 0.13);
+  --accent-border: rgba(255, 107, 74, 0.34);
+
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.12);
+  --warn: #f5b942;
+  --warn-soft: rgba(245, 185, 66, 0.13);
+  --danger: #f87171;
+
+  --code-bg: #0f1115;
+  --header-bg: rgba(12, 13, 15, 0.84);
+  --backdrop: rgba(6, 7, 9, 0.8);
+  --grid-line: rgba(255, 255, 255, 0.035);
+}
+
+[data-theme='light'] {
+  --bg: #f7f6f2;
+  --bg-subtle: #f0eee8;
+  --surface: #ffffff;
+  --surface-elevated: #f3f1eb;
+  --surface-hover: #ebe8e0;
+  --fg: #141518;
+  --fg-secondary: #4a515e;
+  --muted: #6c7483;
+  --border: rgba(17, 19, 24, 0.09);
+  --border-strong: rgba(17, 19, 24, 0.18);
+  --ring-shadow: 0 0 0 1px rgba(17, 19, 24, 0.085);
+  --card-shadow:
+    0 0 0 1px rgba(17, 19, 24, 0.08),
+    0 2px 4px rgba(17, 19, 24, 0.03),
+    0 10px 24px -12px rgba(17, 19, 24, 0.08);
+  --card-shadow-hover:
+    0 0 0 1px rgba(17, 19, 24, 0.16),
+    0 4px 10px rgba(17, 19, 24, 0.05),
+    0 14px 30px -12px rgba(17, 19, 24, 0.12);
+
+  --accent: #cc4120;
+  --accent-hover: #b53719;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(204, 65, 32, 0.1);
+  --accent-border: rgba(204, 65, 32, 0.3);
+
+  --success: #0f8a5f;
+  --success-soft: rgba(15, 138, 95, 0.1);
+  --warn: #a66a00;
+  --warn-soft: rgba(166, 106, 0, 0.11);
+  --danger: #c62828;
+
+  --code-bg: #f1efe9;
+  --header-bg: rgba(247, 246, 242, 0.86);
+  --backdrop: rgba(20, 21, 24, 0.65);
+  --grid-line: rgba(17, 19, 24, 0.04);
+}

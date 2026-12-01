@@ -1,0 +1,14 @@
+{
+  "name": "newyork5-4",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Voxel diorama of New York at blue hour - three.js scene, build + render tooling",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "render": "node render.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}

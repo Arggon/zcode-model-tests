@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aurora — Laboratorio generativo</title>
+<style>
+  :root {
+    --bg: #0b0e17;
+    --panel: rgba(20, 25, 40, 0.72);
+    --panel-border: rgba(140, 160, 255, 0.18);
+    --text: #e8ecff;
+    --muted: #8a93b8;
+    --accent: #6ee7ff;
+    --accent2: #b794f6;
+    --accent3: #f6a9d2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: radial-gradient(1200px 800px at 70% -10%, #1a2140 0%, var(--bg) 55%) fixed;
+    color: var(--text);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+  }
+  #app {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    height: 100vh;
+  }
+  #panel {
+    background: linear-gradient(180deg, rgba(16,20,34,.92), rgba(12,15,26,.92));
+    border-right: 1px solid var(--panel-border);
+    padding: 26px 22px;
+    overflow-y: auto;
+    backdrop-filter: blur(10px);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    z-index: 2;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: conic-gradient(from 180deg, var(--accent), var(--accent2), var(--accent3), var(--accent));
+    display: grid; place-items: center;
+    box-shadow: 0 0 24px rgba(110,231,255,.45);
+    animation: spin 14s linear infinite;
+  }
+  .logo span {
+    width: 26px; height: 26px; border-radius: 7px; background: var(--bg);
+    display: grid; place-items: center;
+    font-size: 15px; animation: spin 14s linear infinite reverse;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  h1 {
+    font-size: 20px; letter-spacing: 2.5px; font-weight: 800;
+    background: linear-gradient(90deg, var(--accent), var(--accent2), var(--accent3));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .tag { font-size: 11px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+  hr { border: none; border-top: 1px solid var(--panel-border); }
+  .group { display: flex; flex-direction: column; gap: 12px; }
+  .group h2 { font-size: 11px; letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  label.control { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  label.control .row { display: flex; justify-content: space-between; align-items: baseline; }
+  label.control .val { color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 600; }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    outline: none; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; border: 2px solid var(--accent);
+    box-shadow: 0 0 8px rgba(110,231,255,.7);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--accent);
+  }
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .preset {
+    padding: 9px 8px; border-radius: 10px; border: 1px solid var(--panel-border);
+    background: rgba(30,36,58,.6); color: var(--text); font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all .2s ease; letter-spacing: .3px;
+  }
+  .preset:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(110,231,255,.2); }
+  .preset.active { border-color: var(--accent); background: rgba(110,231,255,.16); color: var(--accent); }
+  .toggle-row { display: flex; gap: 8px; align-items: center; }
+  .switch { position: relative; width: 46px; height: 24px; }
+  .switch input { opacity: 0; width: 100%; height: 100%; position: absolute; cursor: pointer; z-index: 2; margin: 0; }
+  .switch .track { position: absolute; inset: 0; border-radius: 12px; background: #2a3352; transition: .25s; }
+  .switch .thumb {
+    position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+    background: #cfd6f0; transition: .25s;
+  }
+  .switch input:checked ~ .track { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .switch input:checked ~ .thumb { transform: translateX(22px); background: #fff; }
+  .toggle-row .lbl { font-size: 13px; color: var(--muted); }
+  button.primary {
+    width: 100%; padding: 12px; border-radius: 12px; border: none; cursor: pointer;
+    font-size: 14px; font-weight: 700; letter-spacing: .4px; color: #08131c;
+    background: linear-gradient(90deg, var(--accent), #8ef7e3);
+    box-shadow: 0 6px 20px rgba(110,231,255,.35); transition: transform .15s ease, box-shadow .2s;
+  }
+  button.primary:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(110,231,255,.45); }
+  button.ghost {
+    width: 100%; padding: 11px; border-radius: 12px; cursor: pointer;
+    font-size: 13px; font-weight: 600; color: var(--text);
+    background: rgba(30,36,58,.6); border: 1px solid var(--panel-border); transition: all .2s;
+  }
+  button.ghost:hover { border-color: var(--accent2); color: var(--accent2); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .stat {
+    background: rgba(30,36,58,.6); border: 1px solid var(--panel-border); border-radius: 10px;
+    padding: 9px 6px; text-align: center;
+  }
+  .stat .n { font-size: 17px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .stat .k { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 2px; }
+  .footer-note { font-size: 10.5px; color: var(--muted); line-height: 1.6; border-top: 1px solid var(--panel-border); padding-top: 12px; }
+  #stage { position: relative; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #overlay {
+    position: absolute; top: 18px; left: 18px; pointer-events: none;
+    padding: 8px 14px; border-radius: 10px; background: rgba(10,13,24,.55);
+    border: 1px solid var(--panel-border); backdrop-filter: blur(6px);
+    font-size: 11px; color: var(--muted); letter-spacing: 1.4px; text-transform: uppercase;
+  }
+  #overlay b { color: var(--accent); }
+  @media (max-width: 860px) {
+    body { overflow: auto; }
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; }
+    #panel { border-right: none; border-bottom: 1px solid var(--panel-border); max-height: 46vh; }
+    #stage { min-height: 60vh; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <div class="brand">
+      <div class="logo"><span>✦</span></div>
+      <div>
+        <h1>AURORA</h1>
+        <div class="tag">laboratorio generativo</div>
+      </div>
+    </div>
+    <hr>
+
+    <div class="group">
+      <h2>Presets</h2>
+      <div class="presets" id="presets"></div>
+    </div>
+
+    <div class="group">
+      <h2>Parámetros</h2>
+      <label class="control"><span class="row"><span>Partículas</span><span class="val" id="v-particles"></span></span>
+        <input type="range" id="particles" min="50" max="1400" step="50"></label>
+      <label class="control"><span class="row"><span>Velocidad</span><span class="val" id="v-speed"></span></span>
+        <input type="range" id="speed" min="0.2" max="4" step="0.1"></label>
+      <label class="control"><span class="row"><span>Curvatura del campo</span><span class="val" id="v-scale"></span></span>
+        <input type="range" id="scale" min="0.001" max="0.012" step="0.0005"></label>
+      <label class="control"><span class="row"><span>Desvanecimiento</span><span class="val" id="v-fade"></span></span>
+        <input type="range" id="fade" min="0.01" max="0.4" step="0.01"></label>
+      <label class="control"><span class="row"><span>Inclinación cromática</span><span class="val" id="v-shift"></span></span>
+        <input type="range" id="shift" min="0" max="360" step="5"></label>
+    </div>
+
+    <div class="group">
+      <h2>Acciones</h2>
+      <div class="toggle-row">
+        <label class="switch"><input type="checkbox" id="autoRotate"><div class="track"></div><div class="thumb"></div></label>
+        <span class="lbl">Rotación cromática automática</span>
+      </div>
+      <button class="primary" id="btnRandom">⟳&nbsp; Nueva semilla</button>
+      <button class="ghost" id="btnPause">⏸&nbsp; Pausar</button>
+      <button class="ghost" id="btnExport">⬇&nbsp; Exportar PNG</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="n" id="s-fps">—</div><div class="k">FPS</div></div>
+      <div class="stat"><div class="n" id="s-count">—</div><div class="k">partículas</div></div>
+      <div class="stat"><div class="n" id="s-seed">—</div><div class="k">semilla</div></div>
+    </div>
+
+    <div class="footer-note">
+      Arte generativo en tiempo real — navegado por un campo de flujo pseudo-aleatorio con semilla reproducible.
+      Todo se calcula localmente; nada se envía a la red.
+    </div>
+  </aside>
+
+  <main id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="overlay"><b>AURORA</b> · semilla <span id="overlaySeed">—</span></div>
+  </main>
+</div>
+
+<script>
+"use strict";
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const PRESETS = {
+  aurora:  { particles: 900,  speed: 2.2, scale: 0.0042, fade: 0.02, shift: 160, palette: [165, 190, 285, 330], name: "Aurora" },
+  nebula:  { particles: 1300, speed: 1.1, scale: 0.0028, fade: 0.018, shift: 280, palette: [280, 320, 210, 240], name: "Nebulosa" },
+  forest:  { particles: 650,  speed: 1.6, scale: 0.0075, fade: 0.05, shift: 120, palette: [120, 150, 90, 170], name: "Bosque" },
+  ember:   { particles: 900,  speed: 3.0, scale: 0.0055, fade: 0.022, shift: 30,  palette: [10, 30, 45, 55], name: "Brasa" },
+};
+
+const state = {
+  seed: 0x1a2b3c,
+  particles: PRESETS.aurora.particles,
+  speed: PRESETS.aurora.speed,
+  scale: PRESETS.aurora.scale,
+  fade: PRESETS.aurora.fade,
+  shift: PRESETS.aurora.shift,
+  palette: PRESETS.aurora.palette.slice(),
+  autoRotate: false,
+  paused: false,
+};
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const stage = document.getElementById("stage");
+const els = {
+  particles: document.getElementById("particles"),
+  speed: document.getElementById("speed"),
+  scale: document.getElementById("scale"),
+  fade: document.getElementById("fade"),
+  shift: document.getElementById("shift"),
+  vParticles: document.getElementById("v-particles"),
+  vSpeed: document.getElementById("v-speed"),
+  vScale: document.getElementById("v-scale"),
+  vFade: document.getElementById("v-fade"),
+  vShift: document.getElementById("v-shift"),
+  autoRotate: document.getElementById("autoRotate"),
+  btnRandom: document.getElementById("btnRandom"),
+  btnPause: document.getElementById("btnPause"),
+  btnExport: document.getElementById("btnExport"),
+  presets: document.getElementById("presets"),
+  sFps: document.getElementById("s-fps"),
+  sCount: document.getElementById("s-count"),
+  sSeed: document.getElementById("s-seed"),
+  overlaySeed: document.getElementById("overlaySeed"),
+};
+
+let devicePixelRatio = window.devicePixelRatio || 1;
+let particles = [];
+
+function canvasCSSSize() {
+  const r = stage.getBoundingClientRect();
+  return { w: Math.max(1, r.width), h: Math.max(1, r.height) };
+}
+
+function fieldAngle(x, y, t) {
+  const s = state.scale;
+  return (
+    Math.sin(x * s + t * 0.6) +
+    Math.cos(y * s * 1.3 - t * 0.4) +
+    Math.sin((x + y) * s * 0.7 + t * 0.8)
+  ) * Math.PI;
+}
+
+function makeParticle(rng) {
+  const { w, h } = canvasCSSSize();
+  return {
+    x: rng() * w,
+    y: rng() * h,
+    life: 0,
+    maxLife: 150 + Math.floor(rng() * 320),
+    speed: 0.6 + rng() * 0.9,
+    hueOffset: rng() * 60 - 30,
+    width: 1.5 + rng() * 1.7,
+  };
+}
+
+function rebuildParticles() {
+  const rng = mulberry32(state.seed);
+  particles = [];
+  for (let i = 0; i < state.particles; i++) particles.push(makeParticle(rng));
+  els.sCount.textContent = particles.length;
+}
+
+function hueFor(p, t) {
+  const idx = Math.abs(Math.floor((p.hueOffset + 90) / 60)) % state.palette.length;
+  const base = state.palette[idx];
+  const rot = state.autoRotate ? (t * 18) % 360 : 0;
+  return (base + state.shift * 0.4 + p.hueOffset * 0.4 + rot) % 360;
+}
+
+function colorFor(p, t, alpha) {
+  const h = hueFor(p, t);
+  return `hsla(${h}, 82%, 62%, ${alpha})`;
+}
+
+let last = performance.now();
+let fpsFrames = 0, fpsTimer = 0;
+let t = 0;
+
+function stepFrame(dt) {
+  t += dt;
+  const dpr = devicePixelRatio;
+  const { w, h } = canvasCSSSize();
+
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = `rgba(8, 11, 22, ${state.fade})`;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  for (const p of particles) {
+      const a = fieldAngle(p.x, p.y, t * 0.5);
+      const px = p.x * dpr, py = p.y * dpr;
+      const step = state.speed * p.speed * 0.95;
+      p.x += Math.cos(a) * step;
+      p.y += Math.sin(a) * step;
+      let skip = false;
+      if (p.x < -20) { p.x = w + 20; skip = true; } else if (p.x > w + 20) { p.x = -20; skip = true; }
+      if (p.y < -20) { p.y = h + 20; skip = true; } else if (p.y > h + 20) { p.y = -20; skip = true; }
+      p.life++;
+      if (p.life >= p.maxLife) {
+        const rng = mulberry32((state.seed ^ (p.life * 7919 + Math.floor(p.x + p.y) * 101)) >>> 0);
+        Object.assign(p, makeParticle(rng));
+        skip = true;
+      }
+      if (skip) continue;
+
+      ctx.strokeStyle = colorFor(p, t, 0.85);
+      ctx.lineWidth = p.width * dpr;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(p.x * dpr, p.y * dpr);
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = "source-over";
+}
+
+function tick(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  fpsTimer += dt; fpsFrames++;
+  if (fpsTimer >= 1) {
+    const fps = Math.round(fpsFrames / fpsTimer);
+    fpsFrames = 0; fpsTimer = 0;
+    els.sFps.textContent = fps;
+  }
+  if (!state.paused) stepFrame(dt);
+  requestAnimationFrame(tick);
+}
+
+function resize() {
+  devicePixelRatio = window.devicePixelRatio || 1;
+  const { w, h } = canvasCSSSize();
+  canvas.width = Math.max(1, Math.round(w * devicePixelRatio));
+  canvas.height = Math.max(1, Math.round(h * devicePixelRatio));
+  ctx.fillStyle = "#080b16";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function renderPresets() {
+  els.presets.innerHTML = "";
+  for (const key of Object.keys(PRESETS)) {
+    const p = PRESETS[key];
+    const btn = document.createElement("button");
+    btn.className = "preset";
+    btn.textContent = p.name;
+    btn.dataset.key = key;
+    btn.addEventListener("click", () => applyPreset(key));
+    els.presets.appendChild(btn);
+  }
+}
+
+function applyPreset(key) {
+  const p = PRESETS[key];
+  state.palette = p.palette.slice();
+  state.particles = p.particles;
+  state.speed = p.speed;
+  state.scale = p.scale;
+  state.fade = p.fade;
+  state.shift = p.shift;
+  syncControls();
+  markPreset(key);
+  rebuildParticles();
+  ctx.fillStyle = "#080b16";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+
+function markPreset(key) {
+  for (const btn of els.presets.children) btn.classList.toggle("active", btn.dataset.key === key);
+}
+
+function syncControls() {
+  els.particles.value = state.particles;
+  els.speed.value = state.speed;
+  els.scale.value = state.scale;
+  els.fade.value = state.fade;
+  els.shift.value = state.shift;
+  els.vParticles.textContent = state.particles;
+  els.vSpeed.textContent = state.speed.toFixed(1);
+  els.vScale.textContent = state.scale.toFixed(4);
+  els.vFade.textContent = state.fade.toFixed(2);
+  els.vShift.textContent = Math.round(state.shift) + "°";
+  els.sSeed.textContent = "0x" + state.seed.toString(16).toUpperCase();
+  els.overlaySeed.textContent = "0x" + state.seed.toString(16).toUpperCase();
+  els.autoRotate.checked = state.autoRotate;
+  els.btnPause.innerHTML = state.paused ? "▶&nbsp; Reanudar" : "⏸&nbsp; Pausar";
+}
+
+function clearPresetActive() { for (const btn of els.presets.children) btn.classList.remove("active"); }
+
+els.particles.addEventListener("input", () => { state.particles = +els.particles.value; syncControls(); rebuildParticles(); });
+els.speed.addEventListener("input", () => { state.speed = +els.speed.value; syncControls(); });
+els.scale.addEventListener("input", () => { state.scale = +els.scale.value; syncControls(); });
+els.fade.addEventListener("input", () => { state.fade = +els.fade.value; syncControls(); });
+els.shift.addEventListener("input", () => { state.shift = +els.shift.value; syncControls(); clearPresetActive(); });
+els.autoRotate.addEventListener("change", () => { state.autoRotate = els.autoRotate.checked; });
+
+els.btnRandom.addEventListener("click", () => {
+  state.seed = Math.floor(Math.random() * 0xFFFFFFFF) >>> 0;
+  rebuildParticles();
+  syncControls();
+  ctx.fillStyle = "#080b16";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+});
+
+els.btnPause.addEventListener("click", () => { state.paused = !state.paused; syncControls(); });
+
+els.btnExport.addEventListener("click", () => {
+  const off = document.createElement("canvas");
+  off.width = canvas.width; off.height = canvas.height;
+  const octx = off.getContext("2d");
+  octx.fillStyle = "#080b16";
+  octx.fillRect(0, 0, off.width, off.height);
+  octx.drawImage(canvas, 0, 0);
+  const a = document.createElement("a");
+  a.download = `aurora-0x${state.seed.toString(16)}.png`;
+  a.href = off.toDataURL("image/png");
+  a.click();
+});
+
+renderPresets();
+resize();
+window.addEventListener("resize", resize);
+applyPreset("aurora");
+for (let i = 0; i < 380; i++) stepFrame(1 / 60);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

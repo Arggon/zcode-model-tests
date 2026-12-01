@@ -1,0 +1,2758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="data:," />
+<title>New York City — Blue Hour Voxel Diorama</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #070f21; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// ============================================================================
+// 1. DETERMINISTIC PRNG & NOISE HELPERS
+// ============================================================================
+const LOOP_DURATION = 12.0;
+const params = new URLSearchParams(window.location.search);
+const RENDER_MODE = params.get('render') === '1';
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash2(x, z) {
+  const n = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function smoothNoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz);
+  const b = hash2(ix + 1, iz);
+  const c = hash2(ix, iz + 1);
+  const d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+function fbm(x, z) {
+  return (
+    0.55 * smoothNoise(x, z) +
+    0.30 * smoothNoise(x * 2.03 + 17.1, z * 2.03 + 31.7) +
+    0.15 * smoothNoise(x * 4.11 + 5.3, z * 4.11 + 11.9)
+  );
+}
+
+const rng = mulberry32(20261130);
+
+// ============================================================================
+// 2. RENDERER, SCENE, CAMERA & POST-PROCESSING
+// ============================================================================
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: RENDER_MODE,
+});
+renderer.setPixelRatio(RENDER_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x111f3d, 0.00105);
+
+const camera = new THREE.PerspectiveCamera(
+  33.0,
+  window.innerWidth / window.innerHeight,
+  2.0,
+  950.0
+);
+
+const renderTarget = new THREE.WebGLRenderTarget(
+  window.innerWidth * renderer.getPixelRatio(),
+  window.innerHeight * renderer.getPixelRatio(),
+  {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  }
+);
+const composer = new EffectComposer(renderer, renderTarget);
+composer.addPass(new RenderPass(scene, camera));
+
+const gtaoPass = new GTAOPass(
+  scene,
+  camera,
+  window.innerWidth * renderer.getPixelRatio(),
+  window.innerHeight * renderer.getPixelRatio()
+);
+gtaoPass.output = GTAOPass.OUTPUT.Default;
+gtaoPass.updateGtaoMaterial({
+  radius: 2.0,
+  distanceExponent: 1.8,
+  thickness: 2.2,
+  scale: 1.0,
+  samples: 12,
+  distanceFallOff: 0.9,
+  screenSpaceRadius: false,
+});
+gtaoPass.updatePdMaterial({
+  lumaPhi: 8,
+  depthPhi: 2,
+  normalPhi: 3,
+  radius: 3,
+  radiusExponent: 2,
+  rings: 2,
+  samples: 12,
+});
+gtaoPass.blendIntensity = 0.44;
+composer.addPass(gtaoPass);
+
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.34,  // restrained photographic bloom
+  0.42,  // tight smooth halo
+  0.92   // only emissive lights & glowing crowns bloom
+);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+// ============================================================================
+// 3. BLUE HOUR SKY DOME (True Linear Space: Deep Blue Upper Sky -> Peach Horizon Band)
+// ============================================================================
+const skyGeo = new THREE.SphereGeometry(560, 48, 32);
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  fog: false,
+  uniforms: {
+    uTime: { value: 0 },
+  },
+  vertexShader: /* glsl */`
+    varying vec3 vWorldDir;
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorldDir = normalize(wp.xyz);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    varying vec3 vWorldDir;
+    uniform float uTime;
+
+    float hash31(vec3 p) {
+      p = fract(p * 0.1031);
+      p += dot(p, p.yzx + 33.33);
+      return fract((p.x + p.y) * p.z);
+    }
+
+    void main() {
+      vec3 d = normalize(vWorldDir);
+      // Raised camera (~26° pitch down) sees d.y in roughly [-0.65 .. -0.02] across the square frame!
+      // Place the luminous peach horizon band right behind Manhattan's skyline (around d.y = -0.20..-0.14),
+      // with deep blue twilight sky ABOVE it (top of frame, d.y > -0.10) and deep twilight abyss BELOW (-0.45..).
+      float h = d.y;
+      float horizonY = -0.205;
+      float rel = h - horizonY;
+
+      // All colors authored in LINEAR space so ACES + sRGB OutputPass renders rich blue hour!
+      vec3 deepZenith = vec3(0.008, 0.024, 0.088);
+      vec3 upperBlue  = vec3(0.022, 0.062, 0.175);
+      vec3 duskViolet = vec3(0.105, 0.115, 0.235);
+      vec3 peachCore  = vec3(0.720, 0.255, 0.150);
+      vec3 peachWarm  = vec3(0.480, 0.170, 0.135);
+      vec3 abyssNavy  = vec3(0.009, 0.021, 0.062);
+
+      // Warm sunset glow strongest toward West-Northwest (behind Hudson & Midtown)
+      vec3 sunDir = normalize(vec3(-0.55, 0.0, -0.83));
+      float azDot = clamp(dot(normalize(vec3(d.x, 0.0, d.z)), sunDir), -1.0, 1.0);
+      float westGlow = pow(azDot * 0.5 + 0.5, 1.8);
+
+      vec3 horizonCol = mix(peachWarm, peachCore, 0.35 + 0.65 * westGlow);
+      vec3 col;
+
+      if (rel >= 0.0) {
+        // Rising upward from horizon behind skyline into deep blue twilight sky at top of frame
+        float t1 = smoothstep(0.0, 0.095, rel);
+        float t2 = smoothstep(0.065, 0.22, rel);
+        float t3 = smoothstep(0.18, 0.42, rel);
+        col = mix(horizonCol, duskViolet, t1);
+        col = mix(col, upperBlue, t2);
+        col = mix(col, deepZenith, t3);
+      } else {
+        // Descending below the horizon behind the floating island & rock underside
+        float t1 = smoothstep(0.0, -0.11, rel);
+        float t2 = smoothstep(-0.08, -0.34, rel);
+        col = mix(horizonCol * 0.85, vec3(0.025, 0.052, 0.135), t1);
+        col = mix(col, abyssNavy, t2);
+      }
+
+      // Soft peach-apricot atmospheric ribbon hugging the skyline horizon
+      float peachRibbon = exp(-pow(rel / 0.058, 2.0)) * (0.45 + 0.55 * westGlow);
+      col += vec3(0.62, 0.21, 0.10) * peachRibbon * 0.55;
+
+      // Subtle twilight cirrus wisps in the upper sky
+      if (rel > 0.02) {
+        vec2 uv = d.xz / (rel + 0.25);
+        float w1 = sin(uv.x * 1.8 + uv.y * 0.7 + 0.4) * cos(uv.y * 1.5 - uv.x * 0.5);
+        float w2 = sin(uv.x * 3.9 - uv.y * 1.9) * 0.5;
+        float cloud = smoothstep(0.32, 0.95, w1 * 0.65 + w2 * 0.35);
+        float mask = smoothstep(0.02, 0.09, rel) * (1.0 - smoothstep(0.18, 0.36, rel));
+        vec3 cloudCol = mix(vec3(0.14, 0.16, 0.28), vec3(0.62, 0.24, 0.15), westGlow * (1.0 - smoothstep(0.02, 0.15, rel)));
+        col = mix(col, cloudCol, cloud * mask * 0.28);
+      }
+
+      // Faint twinkling twilight stars in deep blue upper sky
+      if (rel > 0.13) {
+        vec3 cell = floor(d * 280.0);
+        float s = hash31(cell);
+        if (s > 0.9966) {
+          float tw = 0.72 + 0.28 * sin(uTime * 6.2831853 + s * 100.0);
+          float fade = smoothstep(0.13, 0.28, rel);
+          col += vec3(0.75, 0.84, 1.0) * fade * tw * 0.75;
+        }
+      }
+
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+});
+scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+// ============================================================================
+// 4. LIGHTING (Blue Hour Key, Cool Twilight Fill, Cliff Rim, Landmark Glows)
+// ============================================================================
+const hemiLight = new THREE.HemisphereLight(0x5580c8, 0x243652, 1.12);
+scene.add(hemiLight);
+
+// Low warm peach sunset remnant from WSW (casts soft golden-peach grazing light & soft shadows)
+const sunLight = new THREE.DirectionalLight(0xffae7c, 1.55);
+sunLight.position.set(-105, 56, 46);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 25;
+sunLight.shadow.camera.far = 310;
+sunLight.shadow.camera.left = -82;
+sunLight.shadow.camera.right = 82;
+sunLight.shadow.camera.top = 78;
+sunLight.shadow.camera.bottom = -68;
+sunLight.shadow.bias = -0.0005;
+sunLight.shadow.normalBias = 0.08;
+sunLight.shadow.radius = 2.6;
+scene.add(sunLight);
+
+// Cool blue-hour sky fill from ESE (preserves detail in Brooklyn Bridge stonework & dark cliff faces)
+const coolFill = new THREE.DirectionalLight(0x6d99e2, 0.95);
+coolFill.position.set(92, 54, 105);
+scene.add(coolFill);
+
+// Soft underside bounce light so layered rock strata, stepped ledges & Central Park roots read vividly
+const underFill = new THREE.DirectionalLight(0x5479ae, 0.85);
+underFill.position.set(12, -78, 72);
+scene.add(underFill);
+
+// Landmark warm point lights
+const esbCrownLight = new THREE.PointLight(0xffcb80, 58, 36, 1.6);
+esbCrownLight.position.set(3.5, 51, -22);
+scene.add(esbCrownLight);
+
+const chryslerLight = new THREE.PointLight(0xeef5ff, 34, 24, 1.6);
+chryslerLight.position.set(14.5, 43, -19);
+scene.add(chryslerLight);
+
+const timesSqLight1 = new THREE.PointLight(0xff4da6, 62, 28, 1.65);
+timesSqLight1.position.set(-6.5, 11, -24);
+scene.add(timesSqLight1);
+
+const timesSqLight2 = new THREE.PointLight(0x3ad6ff, 54, 26, 1.65);
+timesSqLight2.position.set(-9.0, 14, -27);
+scene.add(timesSqLight2);
+
+const torchLight = new THREE.PointLight(0xffa635, 50, 24, 1.6);
+torchLight.position.set(-31.5, 23.0, 35.4);
+scene.add(torchLight);
+
+const libertyUplight = new THREE.PointLight(0xffe0ac, 30, 22, 1.6);
+libertyUplight.position.set(-29.2, 9.5, 38.2);
+scene.add(libertyUplight);
+
+const bridgeLightW = new THREE.PointLight(0xffa442, 42, 28, 1.6);
+bridgeLightW.position.set(18.5, 12.2, 12.2);
+scene.add(bridgeLightW);
+
+const bridgeLightE = new THREE.PointLight(0xffa442, 42, 28, 1.6);
+bridgeLightE.position.set(33.5, 12.2, 15.2);
+scene.add(bridgeLightE);
+
+const fidiGlow = new THREE.PointLight(0xffbc6d, 38, 34, 1.6);
+fidiGlow.position.set(-1.5, 11, 14);
+scene.add(fidiGlow);
+
+// ============================================================================
+// 5. INSTANCED VOXEL BATCHER
+// ============================================================================
+class VoxelBatcher {
+  constructor() {
+    this.buckets = { matte: [], glass: [], metal: [], emissive: [] };
+    this.tmpColor = new THREE.Color();
+  }
+
+  addBox(bucket, x, y, z, sx, sy, sz, colorHex, jitter = 0, ry = 0, rx = 0, rz = 0) {
+    this.tmpColor.set(colorHex);
+    if (jitter > 0) {
+      this.tmpColor.multiplyScalar(1 + (rng() * 2 - 1) * jitter);
+    }
+    this.buckets[bucket].push(
+      x, y, z, sx, sy, sz,
+      this.tmpColor.r, this.tmpColor.g, this.tmpColor.b,
+      rx, ry, rz
+    );
+  }
+
+  addHDR(x, y, z, sx, sy, sz, r, g, b, ry = 0, rx = 0, rz = 0) {
+    this.buckets.emissive.push(x, y, z, sx, sy, sz, r, g, b, rx, ry, rz);
+  }
+
+  build(parent) {
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const matDefs = {
+      matte: new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.86,
+        metalness: 0.05,
+      }),
+      glass: new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.14,
+        metalness: 0.72,
+      }),
+      metal: new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.25,
+        metalness: 0.85,
+      }),
+      emissive: new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        toneMapped: false,
+      }),
+    };
+
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+
+    for (const [name, arr] of Object.entries(this.buckets)) {
+      const count = arr.length / 12;
+      if (count === 0) continue;
+      const mesh = new THREE.InstancedMesh(unitBox, matDefs[name], count);
+      mesh.castShadow = name !== 'emissive';
+      mesh.receiveShadow = name !== 'emissive';
+      for (let i = 0; i < count; i++) {
+        const o = i * 12;
+        dummy.position.set(arr[o], arr[o + 1], arr[o + 2]);
+        dummy.scale.set(arr[o + 3], arr[o + 4], arr[o + 5]);
+        dummy.rotation.set(arr[o + 9], arr[o + 10], arr[o + 11]);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+        col.setRGB(arr[o + 6], arr[o + 7], arr[o + 8]);
+        mesh.setColorAt(i, col);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.frustumCulled = false;
+      parent.add(mesh);
+    }
+  }
+}
+
+const vb = new VoxelBatcher();
+
+// ============================================================================
+// 6. ISLAND GEOGRAPHY (Manhattan Peninsula, Brooklyn Waterfront, Liberty Island)
+// ============================================================================
+function manhattanBoundsX(z) {
+  if (z > 26.5 || z < -62.5) return null;
+  if (z > 14) {
+    const t = (z - 14) / 12.5;
+    const tipCurve = Math.sqrt(Math.max(0, 1 - t * t));
+    const center = -1.5 - 1.0 * t;
+    const halfW = 12.4 * tipCurve + 1.0 * (1 - t);
+    return [center - halfW, center + halfW];
+  }
+  if (z > -6) {
+    const t = (14 - z) / 20;
+    return [-13.9 - 3.3 * t, 11.4 + 3.6 * t];
+  }
+  const swell = Math.sin(((z + 62) / 56) * Math.PI) * 1.2;
+  return [-17.2 - swell * 0.5, 16.0 + swell * 0.5];
+}
+
+function isManhattan(x, z) {
+  const b = manhattanBoundsX(z);
+  if (!b) return false;
+  const edgeNoise = (smoothNoise(x * 0.25, z * 0.25) - 0.5) * 1.1;
+  return x >= b[0] + edgeNoise && x <= b[1] + edgeNoise;
+}
+
+function isBrooklyn(x, z) {
+  if (x < 38.5 || x > 53.5 || z < -13 || z > 27) return false;
+  const swCut = z > 18 ? (z - 18) * 0.75 : 0;
+  const nwCut = z < -4 ? (-4 - z) * 0.65 : 0;
+  const coastX = 39.2 + swCut + nwCut + (smoothNoise(x * 0.2, z * 0.2) - 0.5) * 1.0;
+  const eastEdge = 52.8 - Math.max(0, Math.abs(z - 7) - 12) * 0.35;
+  return x >= coastX && x <= eastEdge;
+}
+
+function isLibertyIsland(x, z) {
+  const dx = x - (-31.8);
+  const dz = z - 35.0;
+  const r = Math.hypot(dx, dz);
+  const ang = Math.atan2(dz, dx);
+  return r <= 6.4 + 0.55 * Math.cos(ang * 3 + 0.6);
+}
+
+function shelfRadial(x, z) {
+  const nx = (x - 4.5) / 51.0;
+  const nz = (z + 7.5) / 58.0;
+  let rLimit = 0.96;
+  if (nz > 0.25) rLimit += 0.08 * Math.sin((nz - 0.25) * 2.1);
+  if (nx < -0.55 && nz < -0.1) rLimit -= 0.14;
+  if (nx > 0.68 && nz < -0.25) rLimit -= 0.18;
+  const jitter = (fbm(x * 0.085 + 10, z * 0.085 + 10) - 0.5) * 0.13;
+  return Math.hypot(nx, nz) / (rLimit + jitter); // <= 1.0 is inside shelf
+}
+
+function isInsideIslandShelf(x, z) {
+  return shelfRadial(x, z) <= 1.0;
+}
+
+// ============================================================================
+// 7. SOLID TAPERED FLOATING ISLAND BEDROCK, STRATA, LEDGES, ROOTS & PILINGS
+// ============================================================================
+function buildFloatingIsland() {
+  const step = 1.5;
+  const schistCols = [0x505868, 0x454d5c, 0x5c6475, 0x3e4554, 0x677082];
+  const soilCols = [0x785b42, 0x684e38, 0x85664b, 0x5c4532];
+  const paleStoneCols = [0x9e978b, 0x8f887d, 0xada699, 0x817b72];
+
+  // Precompute bottomY grid so we can render EVERY exposed cliff face with ZERO holes!
+  const xList = [];
+  const zList = [];
+  for (let x = -48; x <= 57; x += step) xList.push(x);
+  for (let z = -67; z <= 55; z += step) zList.push(z);
+  const NX = xList.length, NZ = zList.length;
+  const insideGrid = new Uint8Array(NX * NZ);
+  const bottomGrid = new Float32Array(NX * NZ);
+  const topGrid = new Float32Array(NX * NZ);
+
+  for (let ix = 0; ix < NX; ix++) {
+    const x = xList[ix];
+    for (let iz = 0; iz < NZ; iz++) {
+      const z = zList[iz];
+      const idx = ix * NZ + iz;
+      const rad = shelfRadial(x, z);
+      if (rad > 1.0) continue;
+      insideGrid[idx] = 1;
+
+      const onMan = isManhattan(x, z);
+      const onBk = isBrooklyn(x, z);
+      const onLib = isLibertyIsland(x, z);
+      const onLand = onMan || onBk || onLib;
+      topGrid[idx] = onLand ? 1.85 : -1.35;
+
+      // Sculpted floating island tapering cone with dramatic jagged rock spires!
+      const inward = Math.max(0, 1.0 - rad);
+      const cone = Math.pow(inward, 0.58) * 26.5;
+      const n1 = fbm(x * 0.085, z * 0.085);
+      const n2 = fbm(x * 0.20 + 37, z * 0.20 + 37);
+
+      let depth = 5.5 + cone + n1 * 6.5;
+      if (onMan) depth += 4.8;
+      if (onBk) depth += 3.2;
+      if (onLib) depth += 4.0;
+
+      // Bold jagged stalactite-like underside spires & stepped strata ledges
+      const spire = Math.pow(n2, 1.85) * 11.5 * Math.min(1, inward * 2.5 + 0.25);
+      bottomGrid[idx] = -Math.round((depth + spire) / step) * step;
+    }
+  }
+
+  for (let ix = 0; ix < NX; ix++) {
+    const x = xList[ix];
+    for (let iz = 0; iz < NZ; iz++) {
+      const z = zList[iz];
+      const idx = ix * NZ + iz;
+      if (!insideGrid[idx]) continue;
+
+      const onMan = isManhattan(x, z);
+      const onBk = isBrooklyn(x, z);
+      const onLib = isLibertyIsland(x, z);
+      const onLand = onMan || onBk || onLib;
+      const bottomY = bottomGrid[idx];
+
+      // Determine the shallowest neighbor bottomY -> we MUST emit every voxel from that level down to bottomY!
+      // That guarantees a 100% WATERTIGHT, SOLID sculpted voxel cliff with zero holes and minimal instances!
+      let minNeighborBottom = bottomY;
+      let isRim = false;
+      for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const jx = ix + dx, jz = iz + dz;
+        if (jx < 0 || jx >= NX || jz < 0 || jz >= NZ || !insideGrid[jx * NZ + jz]) {
+          isRim = true;
+          minNeighborBottom = 0;
+        } else {
+          minNeighborBottom = Math.max(minNeighborBottom, bottomGrid[jx * NZ + jz]);
+        }
+      }
+
+      // Surface deck / seawall / harbor bed
+      if (onLand) {
+        const nearShore =
+          !(isManhattan(x + step, z) || isBrooklyn(x + step, z) || isLibertyIsland(x + step, z)) ||
+          !(isManhattan(x - step, z) || isBrooklyn(x - step, z) || isLibertyIsland(x - step, z)) ||
+          !(isManhattan(x, z + step) || isBrooklyn(x, z + step) || isLibertyIsland(x, z + step)) ||
+          !(isManhattan(x, z - step) || isBrooklyn(x, z - step) || isLibertyIsland(x, z - step));
+
+        if (nearShore) {
+          vb.addBox('matte', x, 0.2, z, step, 3.6, step, 0x6c717d, 0.05);
+          vb.addBox('matte', x, 2.04, z, step, 0.14, step, 0x989da8, 0.04);
+        } else {
+          let groundCol = 0x353b47;
+          if (onLib) groundCol = 0x486644;
+          else if (onBk) groundCol = 0x3f434e;
+          vb.addBox('matte', x, 1.0, z, step, 2.0, step, groundCol, 0.04);
+        }
+      } else {
+        const floorCol = isRim ? 0x626b7a : 0x16253b;
+        vb.addBox('matte', x, -1.75, z, step, 1.15, step, floorCol, 0.05);
+      }
+
+      // Emit watertight exposed rock strata from startY down to bottomY!
+      const startY = Math.min(onLand ? -1.5 : -2.4, Math.ceil((minNeighborBottom + step) / step) * step);
+      const n1 = fbm(x * 0.09, z * 0.09);
+
+      for (let y = startY; y >= bottomY; y -= step) {
+        const depth = -y;
+        const strataWave = Math.sin(x * 0.14 + z * 0.11) * 1.9 + n1 * 2.5;
+        const dStrata = depth + strataWave;
+
+        let colHex;
+        if (dStrata < 5.2 && (onLand || isRim)) {
+          // Upper weathered brown soil & tan clay band
+          colHex = soilCols[Math.floor(hash2(x + y * 3, z) * soilCols.length)];
+        } else if ((dStrata >= 5.2 && dStrata < 9.2) || (Math.abs((dStrata % 10.5) - 7.0) < 1.35)) {
+          // Pale fractured stone / quartz-mica strata seam!
+          colHex = paleStoneCols[Math.floor(hash2(x, z + y * 3) * paleStoneCols.length)];
+        } else {
+          // Deep grey Manhattan schist!
+          colHex = schistCols[Math.floor(hash2(x + z, y * 2) * schistCols.length)];
+        }
+
+        // Stepped geological ledges protruding slightly along strata transitions
+        const ledgeBand = Math.abs(y + 5.0) < 0.9 || Math.abs(y + 11.0) < 0.9 || Math.abs(y + 18.0) < 0.9;
+        const isLedge = ledgeBand && hash2(x, z) > 0.35;
+        const sx = isLedge ? step * 1.16 : step * 1.02;
+        const sz = isLedge ? step * 1.16 : step * 1.02;
+
+        // Subtle height shading while preserving rich stone detail in dark cliff faces!
+        const shade = 0.84 + 0.18 * Math.max(0, 1 - depth / 34);
+        const c = new THREE.Color(colHex).multiplyScalar(shade);
+        vb.addBox('matte', x, y, z, sx, step * 1.04, sz, c.getHex(), 0.05);
+      }
+    }
+  }
+
+  // Slivers of roots dangling from the cliff ledges below Central Park & north-west/east cliff!
+  for (let i = 0; i < 56; i++) {
+    const rx = -12.0 + rng() * 24.0;
+    const rz = -62.5 + rng() * 18.0;
+    const rootLen = 4.0 + rng() * 9.5;
+    const startY = -5.5 - rng() * 6.5;
+    const rootCols = [0x63462f, 0x4f3624, 0x765539, 0x422d1e];
+    let cx = rx, cz = rz;
+    for (let s = 0; s < rootLen; s += 0.65) {
+      cx += (rng() - 0.5) * 0.25;
+      cz += (rng() - 0.5) * 0.25;
+      const thick = Math.max(0.20, 0.48 * (1 - s / rootLen));
+      vb.addBox('matte', cx, startY - s, cz, thick, 0.72, thick, rootCols[i % rootCols.length], 0.08);
+    }
+  }
+
+  // Also add a few visible root slivers peeking from beneath the green parks at Battery & Brooklyn!
+  for (let i = 0; i < 18; i++) {
+    const isBk = i % 2 === 0;
+    const rx = isBk ? 40 + rng() * 8 : -7 + rng() * 12;
+    const rz = isBk ? 8 + rng() * 12 : 21 + rng() * 5;
+    const rootLen = 3.0 + rng() * 5.0;
+    const startY = -4.0 - rng() * 3.5;
+    for (let s = 0; s < rootLen; s += 0.65) {
+      vb.addBox('matte', rx, startY - s, rz, 0.28, 0.70, 0.28, 0x5c412c, 0.08);
+    }
+  }
+
+  // Dark timber pier pilings & wooden piers along Manhattan Hudson & East River shores
+  const pierDefs = [
+    { x: -16.5, z: 18,  len: 5.5, wid: 2.2, dir: -1 },
+    { x: -17.0, z: 9,   len: 6.2, wid: 2.4, dir: -1 },
+    { x: -18.5, z: -2,  len: 5.8, wid: 2.2, dir: -1 },
+    { x: -19.5, z: -14, len: 6.0, wid: 2.4, dir: -1 },
+    { x: -19.5, z: -26, len: 5.5, wid: 2.2, dir: -1 },
+    { x: 13.0,  z: 18.5, len: 4.5, wid: 2.2, dir: 1 },
+    { x: 14.5,  z: 2.0,  len: 4.8, wid: 2.0, dir: 1 },
+    { x: 16.5,  z: -9.5, len: 4.8, wid: 2.2, dir: 1 },
+    { x: 37.8,  z: 6.5,  len: 4.4, wid: 2.2, dir: -1 },
+    { x: 38.2,  z: 20.5, len: 4.2, wid: 2.0, dir: -1 },
+  ];
+
+  for (const p of pierDefs) {
+    const cx = p.x + p.dir * (p.len * 0.5 - 1.0);
+    vb.addBox('matte', cx, 1.32, p.z, p.len, 0.32, p.wid, 0x5e4c3d, 0.08);
+    vb.addBox('matte', cx + p.dir * (p.len * 0.45), 1.75, p.z - p.wid * 0.35, 0.24, 0.55, 0.24, 0x302924);
+    vb.addBox('matte', cx + p.dir * (p.len * 0.45), 1.75, p.z + p.wid * 0.35, 0.24, 0.55, 0.24, 0x302924);
+    vb.addHDR(cx + p.dir * (p.len * 0.46), 2.15, p.z, 0.22, 0.22, 0.22, 1.9, 1.25, 0.55);
+
+    const numPiles = Math.max(3, Math.floor(p.len / 1.3));
+    for (let k = 0; k <= numPiles; k++) {
+      const px = cx - p.len * 0.45 + (k / numPiles) * p.len * 0.9;
+      for (const dz of [-p.wid * 0.38, p.wid * 0.38]) {
+        vb.addBox('matte', px, -1.9, p.z + dz, 0.32, 6.4, 0.32, 0x2b241f, 0.09);
+      }
+    }
+  }
+
+  // Dark pier pilings below waterfront street edges
+  for (let i = 0; i < 52; i++) {
+    const ang = -Math.PI * 0.15 + (i / 51) * Math.PI * 1.3;
+    const z = 14 + Math.sin(ang) * 12.8;
+    const b = manhattanBoundsX(z);
+    if (!b) continue;
+    const x = i % 2 === 0 ? b[0] - 0.35 : b[1] + 0.35;
+    vb.addBox('matte', x, -1.6, z, 0.30, 6.2, 0.30, 0x28211d, 0.08);
+  }
+}
+
+// ============================================================================
+// 8. LANDMARKS
+// ============================================================================
+
+// --- 8A. EMPIRE STATE BUILDING (x = +3.5, z = -22.0) ---
+function buildEmpireStateBuilding() {
+  const cx = 3.5, cz = -22.0, baseY = 2.25;
+  const lime = 0xc2bbb0;
+  const limeDark = 0xa8a094;
+  const winGlass = 0x24364f;
+
+  const addTier = (y0, h, wx, wz, hasWindows = true, litChance = 0.52) => {
+    vb.addBox('matte', cx, y0 + h * 0.5, cz, wx, h, wz, lime, 0.03);
+    if (hasWindows) {
+      const numColsX = Math.max(2, Math.floor(wx * 1.2));
+      const numColsZ = Math.max(2, Math.floor(wz * 1.2));
+      const floors = Math.max(1, Math.floor(h / 0.88));
+
+      for (let c = 0; c < numColsX; c++) {
+        const ox = -wx * 0.42 + (numColsX === 1 ? 0 : (c / (numColsX - 1)) * wx * 0.84);
+        vb.addBox('glass', cx + ox, y0 + h * 0.5, cz + wz * 0.5 + 0.04, 0.40, h - 0.35, 0.08, winGlass);
+        vb.addBox('glass', cx + ox, y0 + h * 0.5, cz - wz * 0.5 - 0.04, 0.40, h - 0.35, 0.08, winGlass);
+        for (let f = 0; f < floors; f++) {
+          if (rng() < litChance) {
+            const wy = y0 + 0.45 + f * 0.88;
+            if (wy < y0 + h - 0.35) {
+              const warm = rng() > 0.20;
+              vb.addHDR(
+                cx + ox, wy, cz + wz * 0.5 + 0.09, 0.32, 0.42, 0.05,
+                warm ? 1.38 + rng() * 0.25 : 0.90,
+                warm ? 1.00 + rng() * 0.20 : 1.08,
+                warm ? 0.48 + rng() * 0.14 : 1.28
+              );
+            }
+          }
+          if (rng() < litChance * 0.8) {
+            const wy = y0 + 0.45 + f * 0.88;
+            if (wy < y0 + h - 0.35) {
+              vb.addHDR(cx + ox, wy, cz - wz * 0.5 - 0.09, 0.32, 0.42, 0.05, 1.3, 0.95, 0.48);
+            }
+          }
+        }
+      }
+      for (let c = 0; c < numColsZ; c++) {
+        const oz = -wz * 0.42 + (numColsZ === 1 ? 0 : (c / (numColsZ - 1)) * wz * 0.84);
+        vb.addBox('glass', cx + wx * 0.5 + 0.04, y0 + h * 0.5, cz + oz, 0.08, h - 0.35, 0.40, winGlass);
+        vb.addBox('glass', cx - wx * 0.5 - 0.04, y0 + h * 0.5, cz + oz, 0.08, h - 0.35, 0.40, winGlass);
+        for (let f = 0; f < floors; f++) {
+          if (rng() < litChance) {
+            const wy = y0 + 0.45 + f * 0.88;
+            if (wy < y0 + h - 0.35) {
+              vb.addHDR(cx + wx * 0.5 + 0.09, wy, cz + oz, 0.05, 0.42, 0.32, 1.32, 0.96, 0.48);
+            }
+          }
+          if (rng() < litChance) {
+            const wy = y0 + 0.45 + f * 0.88;
+            if (wy < y0 + h - 0.35) {
+              vb.addHDR(cx - wx * 0.5 - 0.09, wy, cz + oz, 0.05, 0.42, 0.32, 1.32, 0.96, 0.48);
+            }
+          }
+        }
+      }
+    }
+    vb.addBox('matte', cx, y0 + h + 0.14, cz, wx + 0.24, 0.28, wz + 0.24, limeDark, 0.03);
+  };
+
+  addTier(baseY, 4.5, 9.2, 6.8, true, 0.42);
+  addTier(baseY + 4.5, 5.5, 7.6, 5.6, true, 0.48);
+  addTier(baseY + 10.0, 22.0, 5.8, 4.6, true, 0.54);
+  vb.addBox('matte', cx - 3.25, baseY + 18.0, cz, 0.9, 15.5, 3.2, limeDark, 0.03);
+  vb.addBox('matte', cx + 3.25, baseY + 18.0, cz, 0.9, 15.5, 3.2, limeDark, 0.03);
+
+  addTier(baseY + 32.0, 4.8, 4.5, 3.8, true, 0.62);
+  addTier(baseY + 36.8, 3.6, 3.4, 3.0, true, 0.68);
+  addTier(baseY + 40.4, 2.8, 2.4, 2.2, false);
+
+  // Signature LIT CROWN (warm golden-amber-white Art Deco illumination without white washout!)
+  const crownY = baseY + 43.2;
+  vb.addHDR(cx, crownY + 0.8, cz, 2.52, 1.45, 2.32, 1.55, 1.15, 0.64);
+  vb.addBox('metal', cx, crownY + 2.3, cz, 1.75, 1.6, 1.75, 0xd8dce3);
+  vb.addHDR(cx, crownY + 2.35, cz, 1.86, 0.92, 1.86, 1.78, 1.32, 0.72);
+  vb.addBox('metal', cx, crownY + 3.8, cz, 1.1, 1.6, 1.1, 0xe2e7f0);
+  vb.addHDR(cx, crownY + 3.82, cz, 1.20, 0.82, 1.20, 1.95, 1.48, 0.86);
+
+  // Slim tapered mast & spire
+  vb.addBox('metal', cx, crownY + 6.4, cz, 0.50, 3.8, 0.50, 0xdce4f0);
+  vb.addBox('metal', cx, crownY + 10.2, cz, 0.24, 4.2, 0.24, 0xeef4ff);
+  vb.addHDR(cx, crownY + 12.55, cz, 0.36, 0.36, 0.36, 2.8, 0.32, 0.22);
+}
+
+// --- 8B. CHRYSLER BUILDING (x = +14.6, z = -19.2) ---
+function buildChryslerBuilding() {
+  const cx = 14.6, cz = -19.2, baseY = 2.25;
+  const paleBrick = 0xcac4b9;
+  const greyTrim = 0x8d939e;
+  const steel = 0xdbe5f2;
+
+  vb.addBox('matte', cx, baseY + 2.5, cz, 6.2, 5.0, 6.2, paleBrick, 0.03);
+  vb.addBox('matte', cx, baseY + 7.5, cz, 5.0, 5.0, 5.0, paleBrick, 0.03);
+  vb.addBox('matte', cx, baseY + 20.5, cz, 4.0, 21.0, 4.0, paleBrick, 0.03);
+
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      vb.addBox('metal', cx + sx * 2.25, baseY + 29.8, cz + sz * 2.25, 0.55, 0.42, 0.55, steel);
+    }
+  }
+
+  const shaftY0 = baseY + 5.2;
+  const shaftH = 25.0;
+  for (let side = 0; side < 4; side++) {
+    for (let c = -1; c <= 1; c++) {
+      const off = c * 1.15;
+      const isZ = side < 2;
+      const sign = side % 2 === 0 ? 1 : -1;
+      const wx = isZ ? cx + off : cx + sign * 2.04;
+      const wz = isZ ? cz + sign * 2.04 : cz + off;
+      vb.addBox('glass', wx, shaftY0 + shaftH * 0.5, wz, isZ ? 0.52 : 0.08, shaftH, isZ ? 0.08 : 0.52, 0x24364e);
+      for (let f = 0; f < 26; f++) {
+        if (rng() < 0.45) {
+          const wy = shaftY0 + 0.5 + f * 0.92;
+          vb.addHDR(
+            isZ ? wx : cx + sign * 2.09,
+            wy,
+            isZ ? cz + sign * 2.09 : wz,
+            isZ ? 0.42 : 0.05,
+            0.44,
+            isZ ? 0.05 : 0.42,
+            1.30, 0.98, 0.54
+          );
+        }
+      }
+    }
+  }
+
+  // Terraced silver Art Deco crown with crisp stacked triangular glowing windows!
+  const crownBase = baseY + 31.0;
+  const tiers = [
+    { h: 2.1, w: 3.75, nTri: 5 },
+    { h: 1.9, w: 3.15, nTri: 5 },
+    { h: 1.7, w: 2.55, nTri: 4 },
+    { h: 1.5, w: 1.95, nTri: 3 },
+    { h: 1.3, w: 1.38, nTri: 2 },
+    { h: 1.1, w: 0.90, nTri: 1 },
+  ];
+  let curY = crownBase;
+  for (let t = 0; t < tiers.length; t++) {
+    const tr = tiers[t];
+    vb.addBox('metal', cx, curY + tr.h * 0.5, cz, tr.w, tr.h, tr.w, steel, 0.02);
+    vb.addBox('matte', cx, curY + 0.08, cz, tr.w + 0.08, 0.12, tr.w + 0.08, greyTrim);
+
+    const span = tr.w * 0.72;
+    for (let k = 0; k < tr.nTri; k++) {
+      const frac = tr.nTri === 1 ? 0.5 : k / (tr.nTri - 1);
+      const pos = (frac - 0.5) * span;
+      const archLift = Math.cos((frac - 0.5) * Math.PI * 0.9) * tr.h * 0.28;
+      const wy = curY + 0.45 + archLift;
+      const halfEdge = tr.w * 0.5 + 0.06;
+
+      for (const sgn of [1, -1]) {
+        vb.addHDR(cx + pos, wy, cz + sgn * halfEdge, 0.34, 0.22, 0.06, 1.55, 1.38, 0.95);
+        vb.addHDR(cx + pos, wy + 0.22, cz + sgn * halfEdge, 0.16, 0.20, 0.06, 1.70, 1.52, 1.08);
+      }
+      for (const sgn of [1, -1]) {
+        vb.addHDR(cx + sgn * halfEdge, wy, cz + pos, 0.06, 0.22, 0.34, 1.55, 1.38, 0.95);
+        vb.addHDR(cx + sgn * halfEdge, wy + 0.22, cz + pos, 0.06, 0.20, 0.16, 1.70, 1.52, 1.08);
+      }
+    }
+    curY += tr.h;
+  }
+
+  // Narrow silver needle spire
+  vb.addBox('metal', cx, curY + 1.6, cz, 0.46, 3.2, 0.46, 0xe8f0fa);
+  vb.addBox('metal', cx, curY + 4.4, cz, 0.20, 3.0, 0.20, 0xf2f7ff);
+  vb.addHDR(cx, curY + 6.0, cz, 0.24, 0.32, 0.24, 1.75, 1.90, 2.2);
+}
+
+// --- 8C. ONE WORLD TRADE CENTER (x = -12.2, z = +14.0) ---
+function buildOneWTC() {
+  const cx = -12.2, cz = 14.0, baseY = 2.25;
+  const podiumCol = 0x7a8ea6;
+  const glassFaceA = 0x3b638c;
+  const glassFaceB = 0x5c8db8;
+  const silverRim = 0xc5d6e8;
+
+  // Breathing-room memorial plaza around 1WTC
+  vb.addBox('matte', cx, baseY + 0.12, cz, 9.2, 0.24, 9.2, 0x5c6472, 0.04);
+  // Square base podium with fine vertical glass fins
+  vb.addBox('matte', cx, baseY + 3.1, cz, 6.0, 6.2, 6.0, podiumCol, 0.03);
+  for (let i = -2.4; i <= 2.41; i += 0.6) {
+    vb.addBox('glass', cx + i, baseY + 3.1, cz + 3.05, 0.20, 5.6, 0.08, 0x567ba0);
+    vb.addBox('glass', cx + i, baseY + 3.1, cz - 3.05, 0.20, 5.6, 0.08, 0x567ba0);
+    vb.addBox('glass', cx + 3.05, baseY + 3.1, cz + i, 0.08, 5.6, 0.20, 0x567ba0);
+    vb.addBox('glass', cx - 3.05, baseY + 3.1, cz + i, 0.08, 5.6, 0.20, 0x567ba0);
+  }
+
+  // Tapered alternating triangular glass shaft (stepped chamfered voxel slices with crisp diagonal facets!)
+  const shaftY0 = baseY + 6.2;
+  const slices = 34;
+  const sliceH = 0.86;
+  for (let i = 0; i < slices; i++) {
+    const t = i / (slices - 1);
+    const y = shaftY0 + i * sliceH + sliceH * 0.5;
+    // Ortho square tapers from 5.9 -> 3.9; 45° diagonal square expands from 3.3 -> 4.25 (creating exact triangular facets!)
+    const wOrtho = 5.95 * (1 - 0.34 * t);
+    const wDiag = 3.30 + 1.05 * t - 0.22 * t * t;
+
+    vb.addBox('glass', cx, y, cz, wOrtho, sliceH * 0.98, wOrtho, glassFaceA, 0.025);
+    vb.addBox('glass', cx, y, cz, wDiag, sliceH * 0.96, wDiag, glassFaceB, 0.025, Math.PI / 4);
+
+    // Subtle crisp architectural mullions & delicate scattered lit office pixels (NOT thick horizontal bars!)
+    if (i > 1 && i < slices - 2) {
+      const nWins = 4;
+      for (let w = 0; w < nWins; w++) {
+        const frac = (w + 0.5) / nWins - 0.5;
+        if (rng() < 0.34) {
+          const ox = frac * wOrtho * 0.72;
+          const isWarm = rng() < 0.45;
+          vb.addHDR(
+            cx + ox, y, cz + wOrtho * 0.5 + 0.05,
+            0.34, 0.22, 0.04,
+            isWarm ? 1.25 : 0.78,
+            isWarm ? 1.02 : 1.08,
+            isWarm ? 0.68 : 1.42
+          );
+        }
+        if (rng() < 0.34) {
+          const oz = frac * wOrtho * 0.72;
+          const isWarm = rng() < 0.45;
+          vb.addHDR(
+            cx + wOrtho * 0.5 + 0.05, y, cz + oz,
+            0.04, 0.22, 0.34,
+            isWarm ? 1.25 : 0.78,
+            isWarm ? 1.02 : 1.08,
+            isWarm ? 0.68 : 1.42
+          );
+        }
+      }
+    }
+  }
+
+  const roofY = shaftY0 + slices * sliceH;
+  vb.addBox('metal', cx, roofY + 0.38, cz, 3.85, 0.76, 3.85, silverRim);
+  vb.addHDR(cx, roofY + 0.84, cz, 3.92, 0.22, 3.92, 1.15, 1.48, 1.95);
+
+  // Communications ring & slender spire antenna
+  vb.addBox('metal', cx, roofY + 1.45, cz, 1.85, 1.15, 1.85, 0xb8cade);
+  vb.addBox('metal', cx, roofY + 4.35, cz, 0.48, 4.7, 0.48, 0xdce8f7);
+  vb.addBox('metal', cx, roofY + 8.1, cz, 0.20, 3.3, 0.20, 0xf0f6ff);
+  vb.addHDR(cx, roofY + 9.9, cz, 0.30, 0.36, 0.30, 1.9, 2.0, 2.4);
+}
+
+// --- 8D. BROOKLYN BRIDGE ---
+const BRIDGE_START = new THREE.Vector3(11.0, 0, 10.2);
+const BRIDGE_END = new THREE.Vector3(41.2, 0, 16.0);
+const BRIDGE_VEC = new THREE.Vector3().subVectors(BRIDGE_END, BRIDGE_START);
+const BRIDGE_LEN = BRIDGE_VEC.length();
+const BRIDGE_ANGLE = Math.atan2(BRIDGE_VEC.z, BRIDGE_VEC.x);
+const BRIDGE_DIR = BRIDGE_VEC.clone().normalize();
+const BRIDGE_NORM = new THREE.Vector3(-BRIDGE_DIR.z, 0, BRIDGE_DIR.x);
+
+function bridgeWorldPos(s, y, lat = 0) {
+  return new THREE.Vector3(
+    BRIDGE_START.x + BRIDGE_DIR.x * s + BRIDGE_NORM.x * lat,
+    y,
+    BRIDGE_START.z + BRIDGE_DIR.z * s + BRIDGE_NORM.z * lat
+  );
+}
+
+function buildBrooklynBridge() {
+  const deckY = 8.4;
+  const towerS = [7.6, BRIDGE_LEN - 7.6];
+  const towerTopY = 23.6;
+
+  const stoneBase = 0x978f84;
+  const stoneLight = 0xada599;
+  const stoneDark = 0x7b7369;
+
+  const addBridgeBox = (bucket, s, y, lat, lenS, h, widLat, colHex, jitter = 0.03) => {
+    const p = bridgeWorldPos(s, y, lat);
+    vb.addBox(bucket, p.x, p.y, p.z, lenS, h, widLat, colHex, jitter, -BRIDGE_ANGLE);
+  };
+
+  // Stone anchorages
+  addBridgeBox('matte', 0.4, 4.6, 0, 3.5, 7.6, 5.4, stoneDark, 0.05);
+  addBridgeBox('matte', BRIDGE_LEN - 0.4, 4.6, 0, 3.5, 7.6, 5.4, stoneDark, 0.05);
+
+  // Approach ramps
+  for (let i = 0; i < 9; i++) {
+    const t = i / 8;
+    const rampY = 2.4 + t * (deckY - 2.4);
+    addBridgeBox('matte', -4.2 + t * 5.2, rampY * 0.5, 0, 0.85, rampY, 3.8, stoneBase, 0.04);
+    addBridgeBox('matte', BRIDGE_LEN + 4.2 - t * 5.2, rampY * 0.5, 0, 0.85, rampY, 3.8, stoneBase, 0.04);
+  }
+
+  // TWO STONE TOWERS WITH WIDE, GENUINELY OPEN PAIRED GOTHIC ARCHES!
+  for (const ts of towerS) {
+    // Caisson pier & lower masonry base
+    addBridgeBox('matte', ts, 0.4, 0, 3.5, 4.2, 7.6, stoneDark, 0.05);
+    addBridgeBox('matte', ts, 5.2, 0, 2.9, 5.5, 6.8, stoneBase, 0.04);
+
+    // Three slenderer vertical piers leaving TWO WIDE OPEN GOTHIC ARCHES (lat ±1.42, width 1.65 units each!)
+    const pierH = 11.8;
+    const pierY = 8.0 + pierH * 0.5;
+    addBridgeBox('matte', ts, pierY, -2.78, 2.15, pierH, 1.12, stoneBase, 0.04);
+    addBridgeBox('matte', ts, pierY, 0.0,   2.15, pierH, 0.92, stoneBase, 0.04);
+    addBridgeBox('matte', ts, pierY, +2.78, 2.15, pierH, 1.12, stoneBase, 0.04);
+
+    // Stepped Gothic pointed arch spandrels above each twin void (y = 18.0..20.6)
+    for (const archCenter of [-1.39, +1.39]) {
+      addBridgeBox('matte', ts, 18.2, archCenter - 0.62, 2.15, 0.85, 0.40, stoneLight, 0.03);
+      addBridgeBox('matte', ts, 18.2, archCenter + 0.62, 2.15, 0.85, 0.40, stoneLight, 0.03);
+      addBridgeBox('matte', ts, 19.05, archCenter - 0.42, 2.15, 0.85, 0.48, stoneLight, 0.03);
+      addBridgeBox('matte', ts, 19.05, archCenter + 0.42, 2.15, 0.85, 0.48, stoneLight, 0.03);
+      addBridgeBox('matte', ts, 19.85, archCenter, 2.15, 0.78, 0.96, stoneLight, 0.03);
+    }
+
+    // Upper tower attic entablature & cornice
+    addBridgeBox('matte', ts, 21.4, 0, 2.30, 2.3, 6.85, stoneBase, 0.04);
+    addBridgeBox('matte', ts, 22.85, 0, 2.65, 0.58, 7.35, stoneLight, 0.03);
+    addBridgeBox('matte', ts, 23.35, 0, 2.15, 0.42, 6.75, stoneDark, 0.03);
+
+    // Warm masonry uplights inside Gothic arches
+    for (const archCenter of [-1.39, +1.39]) {
+      const lp = bridgeWorldPos(ts, 19.3, archCenter);
+      vb.addHDR(lp.x, lp.y, lp.z, 0.24, 0.16, 0.24, 1.55, 1.08, 0.52);
+    }
+  }
+
+  const deckAt = (s) => deckY + Math.sin((s / BRIDGE_LEN) * Math.PI) * 1.15;
+
+  const deckSegs = 36;
+  const segLen = BRIDGE_LEN / deckSegs;
+  for (let i = 0; i < deckSegs; i++) {
+    const s = (i + 0.5) * segLen;
+    const dy = deckAt(s);
+    addBridgeBox('matte', s, dy, 0, segLen + 0.06, 0.42, 4.6, 0x3b404b, 0.03);
+    addBridgeBox('metal', s, dy + 0.45, -2.28, segLen + 0.04, 0.62, 0.16, 0x737d8c, 0.03);
+    addBridgeBox('metal', s, dy + 0.45, +2.28, segLen + 0.04, 0.62, 0.16, 0x737d8c, 0.03);
+    // Raised central wooden promenade
+    addBridgeBox('matte', s, dy + 1.04, 0, segLen + 0.05, 0.22, 1.24, 0x947558, 0.05);
+    addBridgeBox('metal', s, dy + 1.26, -0.59, segLen + 0.03, 0.24, 0.07, 0x828c9c);
+    addBridgeBox('metal', s, dy + 1.26, +0.59, segLen + 0.03, 0.24, 0.07, 0x828c9c);
+
+    // Warm AMBER bridge lamps along roadway & promenade
+    if (i % 3 === 1) {
+      for (const lat of [-2.12, +2.12]) {
+        addBridgeBox('metal', s, dy + 1.05, lat, 0.09, 1.1, 0.09, 0x4b515c);
+        const lp = bridgeWorldPos(s, dy + 1.68, lat);
+        vb.addHDR(lp.x, lp.y, lp.z, 0.24, 0.24, 0.24, 2.35, 1.35, 0.42);
+      }
+    }
+  }
+
+  // Looping catenary cables, vertical hangers, & radiating diagonal stays
+  const cableY = (s) => {
+    const t0 = towerS[0], t1 = towerS[1];
+    const peak = towerTopY - 0.7;
+    if (s <= t0) {
+      return 7.8 + (peak - 7.8) * Math.pow(s / t0, 1.48);
+    } else if (s <= t1) {
+      const u = (s - t0) / (t1 - t0);
+      const midY = deckAt((t0 + t1) * 0.5) + 1.65;
+      return peak - (peak - midY) * (4 * u * (1 - u));
+    } else {
+      return 7.8 + (peak - 7.8) * Math.pow((BRIDGE_LEN - s) / (BRIDGE_LEN - t1), 1.48);
+    }
+  };
+
+  const cableGroup = new THREE.Group();
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e3, roughness: 0.32, metalness: 0.78 });
+  const stayMat = new THREE.MeshStandardMaterial({ color: 0xb4c2d4, roughness: 0.38, metalness: 0.72 });
+
+  const addCableSegment = (p1, p2, radius, mat) => {
+    const dir = new THREE.Vector3().subVectors(p2, p1);
+    const len = dir.length();
+    if (len < 0.01) return;
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 6, 1), mat);
+    mesh.position.addVectors(p1, p2).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    cableGroup.add(mesh);
+  };
+
+  for (const lat of [-2.22, -0.66, +0.66, +2.22]) {
+    const rad = Math.abs(lat) > 1.5 ? 0.14 : 0.11;
+    let prev = bridgeWorldPos(0, cableY(0), lat);
+    for (let i = 1; i <= 44; i++) {
+      const s = (i / 44) * BRIDGE_LEN;
+      const curr = bridgeWorldPos(s, cableY(s), lat);
+      addCableSegment(prev, curr, rad, cableMat);
+      prev = curr;
+    }
+  }
+
+  // Vertical suspender hangers
+  for (let i = 2; i <= 34; i++) {
+    const s = (i / 36) * BRIDGE_LEN;
+    if (Math.abs(s - towerS[0]) < 1.35 || Math.abs(s - towerS[1]) < 1.35) continue;
+    const topY = cableY(s), botY = deckAt(s) + 0.55;
+    if (topY - botY < 0.6) continue;
+    for (const lat of [-2.22, +2.22]) {
+      addCableSegment(bridgeWorldPos(s, topY, lat), bridgeWorldPos(s, botY, lat), 0.055, stayMat);
+    }
+  }
+
+  // Diagonal radiating stay cables from both Gothic towers
+  for (const ts of towerS) {
+    for (const ds of [-6.4, -5.0, -3.7, -2.5, 2.5, 3.7, 5.0, 6.4]) {
+      const targetS = ts + ds;
+      if (targetS < 1.0 || targetS > BRIDGE_LEN - 1.0) continue;
+      for (const lat of [-2.22, +2.22]) {
+        addCableSegment(bridgeWorldPos(ts, towerTopY - 1.2, lat), bridgeWorldPos(targetS, deckAt(targetS) + 0.55, lat), 0.052, stayMat);
+      }
+    }
+  }
+
+  // Amber necklace lights along main catenary cables
+  for (let i = 3; i <= 33; i += 2) {
+    const s = (i / 36) * BRIDGE_LEN;
+    if (Math.abs(s - towerS[0]) < 1.3 || Math.abs(s - towerS[1]) < 1.3) continue;
+    for (const lat of [-2.22, +2.22]) {
+      const p = bridgeWorldPos(s, cableY(s) + 0.16, lat);
+      vb.addHDR(p.x, p.y, p.z, 0.17, 0.17, 0.17, 2.25, 1.38, 0.55);
+    }
+  }
+
+  scene.add(cableGroup);
+}
+
+// --- 8E. BROOKLYN / DUMBO WATERFRONT ---
+function buildBrooklynDumbo() {
+  const baseY = 2.0;
+
+  // 1. Brooklyn Bridge Waterfront Park right at the south-west bridge approach (clearly visible from harbor!)
+  for (let x = 39.5; x <= 46.5; x += 0.9) {
+    for (let z = 6.0; z <= 24.5; z += 0.9) {
+      if (!isBrooklyn(x, z)) continue;
+      if (Math.abs(z - 16.0) < 2.2 && x < 44.5) continue;
+      const isPath = Math.abs(x - 41.2) < 0.7 || Math.abs(z - 19.8) < 0.7;
+      vb.addBox('matte', x, baseY + 0.20, z, 0.92, 0.36, 0.92, isPath ? 0x999287 : 0x456b43, 0.06);
+    }
+  }
+  const parkTrees = [
+    [40.8, 7.6], [43.0, 8.6], [40.6, 11.2], [43.5, 12.2],
+    [41.4, 19.0], [43.8, 21.0], [42.0, 22.4], [45.0, 22.8],
+  ];
+  for (const [tx, tz] of parkTrees) {
+    if (!isBrooklyn(tx, tz)) continue;
+    vb.addBox('matte', tx, baseY + 1.0, tz, 0.34, 1.4, 0.34, 0x4d3828);
+    const leafCol = rng() > 0.45 ? 0xc46b2a : 0x4d7340;
+    vb.addBox('matte', tx, baseY + 2.2, tz, 1.55, 1.4, 1.55, leafCol, 0.09);
+    vb.addBox('matte', tx, baseY + 3.05, tz, 0.98, 0.8, 0.98, leafCol, 0.09);
+  }
+  for (const [lx, lz] of [[40.2, 9.2], [40.2, 13.0], [41.2, 18.8], [43.4, 20.0], [45.8, 21.8]]) {
+    vb.addBox('metal', lx, baseY + 1.1, lz, 0.12, 1.6, 0.12, 0x3b4048);
+    vb.addHDR(lx, baseY + 1.98, lz, 0.24, 0.24, 0.24, 2.0, 1.35, 0.6);
+  }
+
+  // 2. Iconic Cobbled DUMBO Street (opened cleanly toward south-harbor camera at x = 45.4..48.2!)
+  for (let x = 45.4; x <= 48.2; x += 0.55) {
+    for (let z = -7.0; z <= 23.0; z += 0.55) {
+      if (!isBrooklyn(x, z)) continue;
+      const checker = (Math.round(x * 2) + Math.round(z * 2)) % 2 === 0;
+      vb.addBox('matte', x, baseY + 0.20, z, 0.54, 0.36, 0.54, checker ? 0x7c777c : 0x5c585e, 0.06);
+    }
+  }
+  // Vintage warm streetlamps lining cobbled DUMBO street so the cobblestones glint!
+  for (const lz of [-2.0, 4.5, 11.0, 18.0]) {
+    vb.addBox('metal', 45.6, baseY + 1.15, lz, 0.10, 1.7, 0.10, 0x353b44);
+    vb.addHDR(45.6, baseY + 2.05, lz, 0.22, 0.22, 0.22, 2.0, 1.38, 0.58);
+  }
+
+  // 3. Red/Terracotta Brick DUMBO Warehouses framing the cobbled street!
+  const warehouses = [
+    { x: 42.6, z: -2.2, wx: 4.4, wz: 6.2, h: 6.8, col: 0x94483a },
+    { x: 42.8, z: 3.6,  wx: 4.2, wz: 4.4, h: 5.4, col: 0x803f34 },
+    { x: 50.2, z: -3.2, wx: 4.4, wz: 6.2, h: 8.2, col: 0xa05140 },
+    { x: 50.2, z: 3.8,  wx: 4.5, wz: 6.4, h: 7.4, col: 0x8b4437 },
+    { x: 50.2, z: 11.2, wx: 4.4, wz: 6.2, h: 6.8, col: 0x7e3d31 },
+    { x: 50.2, z: 18.8, wx: 4.2, wz: 5.4, h: 5.8, col: 0x954b3c },
+  ];
+
+  for (const w of warehouses) {
+    const y0 = baseY + 0.25;
+    vb.addBox('matte', w.x, y0 + w.h * 0.5, w.z, w.wx, w.h, w.wz, w.col, 0.05);
+    vb.addBox('matte', w.x, y0 + w.h + 0.14, w.z, w.wx + 0.22, 0.28, w.wz + 0.22, 0x706961);
+    vb.addBox('matte', w.x, y0 + w.h + 0.28, w.z, w.wx - 0.35, 0.08, w.wz - 0.35, 0x3b3e46);
+
+    const floors = Math.floor(w.h / 1.35);
+    const colsZ = Math.max(2, Math.floor(w.wz / 1.4));
+    for (let f = 0; f < floors; f++) {
+      const wy = y0 + 0.9 + f * 1.3;
+      for (let c = 0; c < colsZ; c++) {
+        const wz = w.z - w.wz * 0.38 + (c / Math.max(1, colsZ - 1)) * w.wz * 0.76;
+        if (rng() < 0.60) {
+          vb.addHDR(w.x - w.wx * 0.5 - 0.05, wy, wz, 0.06, 0.66, 0.60, 1.48, 1.05, 0.54);
+        } else {
+          vb.addBox('glass', w.x - w.wx * 0.5 - 0.04, wy, wz, 0.06, 0.66, 0.60, 0x243348);
+        }
+      }
+      const colsX = Math.max(2, Math.floor(w.wx / 1.5));
+      for (let c = 0; c < colsX; c++) {
+        const wx = w.x - w.wx * 0.35 + (c / Math.max(1, colsX - 1)) * w.wx * 0.7;
+        if (rng() < 0.55) {
+          vb.addHDR(wx, wy, w.z + w.wz * 0.5 + 0.05, 0.56, 0.64, 0.06, 1.42, 1.00, 0.50);
+        }
+      }
+    }
+    if (rng() < 0.7) {
+      addWaterTower(w.x + (rng() - 0.5) * 1.3, y0 + w.h + 0.32, w.z + (rng() - 0.5) * 1.3);
+    }
+  }
+}
+
+// --- 8F. STATUE OF LIBERTY & FORT WOOD (x = -31.8, z = +35.0) ---
+function buildStatueOfLiberty() {
+  const cx = -31.8, cz = 35.0, baseY = 2.0;
+
+  // Fort Wood's 11-pointed Star-Shaped Granite Fortress Walls
+  const starPts = 11;
+  const starWallH = 2.45;
+  for (let gx = -5.8; gx <= 5.8; gx += 0.42) {
+    for (let gz = -5.8; gz <= 5.8; gz += 0.42) {
+      const r = Math.hypot(gx, gz);
+      const ang = Math.atan2(gz, gx);
+      const starR = 4.15 + 1.25 * Math.cos(ang * starPts);
+      if (r <= starR && r >= starR - 0.85) {
+        vb.addBox('matte', cx + gx, baseY + starWallH * 0.5, cz + gz, 0.46, starWallH, 0.46, 0x827b72, 0.05);
+      } else if (r < starR - 0.85 && r >= 2.2) {
+        vb.addBox('matte', cx + gx, baseY + 1.15, cz + gz, 0.46, 2.3, 0.46, 0x67625b, 0.04);
+      }
+    }
+  }
+
+  // Tiered Classical Limestone Pedestal
+  const pedStone = 0xb9b0a1;
+  const pedDark = 0x9b9284;
+  vb.addBox('matte', cx, baseY + 3.2, cz, 4.4, 2.2, 4.4, pedDark, 0.04);
+  vb.addBox('matte', cx, baseY + 5.6, cz, 3.6, 2.8, 3.6, pedStone, 0.04);
+  for (let k = -1.3; k <= 1.31; k += 0.65) {
+    vb.addBox('matte', cx + k, baseY + 6.4, cz + 1.85, 0.24, 1.35, 0.14, pedDark);
+    vb.addBox('matte', cx + k, baseY + 6.4, cz - 1.85, 0.24, 1.35, 0.14, pedDark);
+    vb.addBox('matte', cx + 1.85, baseY + 6.4, cz + k, 0.14, 1.35, 0.24, pedDark);
+    vb.addBox('matte', cx - 1.85, baseY + 6.4, cz + k, 0.14, 1.35, 0.24, pedDark);
+  }
+  vb.addBox('matte', cx, baseY + 7.25, cz, 4.0, 0.52, 4.0, pedStone, 0.03);
+  vb.addBox('matte', cx, baseY + 8.35, cz, 2.8, 1.75, 2.8, pedStone, 0.03);
+
+  for (const [ox, oz] of [[2.3, 2.3], [-2.3, 2.3], [2.3, -2.3], [-2.3, -2.3]]) {
+    vb.addHDR(cx + ox, baseY + 2.55, cz + oz, 0.28, 0.16, 0.28, 1.65, 1.30, 0.80);
+  }
+
+  // Oxidized Copper Lady Liberty facing SSE (+0.45 rad) so face, 7-ray crown, tablet & torch arm read clearly!
+  const yaw = 0.45;
+  const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+  const footY = baseY + 9.25;
+
+  const copperMain = 0x5cad95;
+  const copperLight = 0x76c5ad;
+  const copperDark = 0x438573;
+
+  const addLibVox = (lx, ly, lz, sx, sy, sz, col = copperMain, bucket = 'matte') => {
+    const rx = lx * cosY + lz * sinY;
+    const rz = -lx * sinY + lz * cosY;
+    vb.addBox(bucket, cx + rx, footY + ly, cz + rz, sx, sy, sz, col, 0.04, yaw);
+  };
+
+  // Sculpted draped robe
+  const robeLayers = [
+    { y: 0.4,  w: 2.35, d: 2.05, c: copperDark },
+    { y: 1.1,  w: 2.12, d: 1.82, c: copperMain },
+    { y: 1.8,  w: 1.94, d: 1.66, c: copperMain },
+    { y: 2.5,  w: 1.78, d: 1.52, c: copperLight },
+    { y: 3.2,  w: 1.62, d: 1.40, c: copperMain },
+    { y: 3.9,  w: 1.48, d: 1.30, c: copperMain },
+    { y: 4.6,  w: 1.40, d: 1.24, c: copperLight },
+    { y: 5.3,  w: 1.54, d: 1.28, c: copperMain },
+    { y: 6.0,  w: 1.74, d: 1.20, c: copperMain },
+  ];
+  for (const rl of robeLayers) {
+    addLibVox(0, rl.y, 0, rl.w, 0.74, rl.d, rl.c);
+    addLibVox(-0.24 + rl.y * 0.06, rl.y, rl.d * 0.5 + 0.08, 0.34, 0.72, 0.16, copperLight);
+    addLibVox(0.32 - rl.y * 0.04, rl.y, rl.d * 0.5 + 0.06, 0.28, 0.72, 0.14, copperDark);
+  }
+
+  // Neck & Sculpted Face/Head
+  addLibVox(0, 6.58, 0.02, 0.58, 0.48, 0.58, copperDark);
+  addLibVox(0, 7.30, 0.06, 1.02, 1.12, 1.06, copperLight);
+  addLibVox(0, 7.32, 0.62, 0.22, 0.38, 0.18, copperLight);
+  addLibVox(0, 7.60, 0.58, 0.86, 0.15, 0.16, copperDark);
+  addLibVox(0, 7.16, -0.52, 0.88, 0.86, 0.36, copperDark);
+
+  // Seven-ray spiked crown
+  addLibVox(0, 7.82, 0.10, 1.18, 0.24, 1.18, copperLight);
+  for (let i = 0; i < 7; i++) {
+    const a = -1.28 + (i / 6) * 2.56;
+    for (let s = 1; s <= 3; s++) {
+      const dist = 0.60 + s * 0.35;
+      addLibVox(Math.sin(a) * dist, 7.80 + Math.cos(a) * dist, 0.26, 0.22 - s * 0.035, 0.22 - s * 0.035, 0.22, copperLight);
+    }
+  }
+
+  // Left arm (+X) holding the tablet clearly separated from torso
+  addLibVox(1.06, 5.75, 0.24, 0.54, 1.15, 0.54, copperMain);
+  addLibVox(1.26, 5.20, 0.62, 0.52, 0.52, 0.90, copperLight);
+  addLibVox(1.48, 5.75, 0.84, 0.34, 1.68, 1.12, copperLight);
+  addLibVox(1.58, 5.75, 0.84, 0.12, 1.36, 0.84, 0x8cdbc3);
+
+  // Right arm (-X) raised high holding golden torch
+  const armSteps = [
+    [-1.08, 6.28, 0.08, 0.56],
+    [-1.26, 6.98, 0.14, 0.52],
+    [-1.38, 7.68, 0.18, 0.48],
+    [-1.46, 8.38, 0.20, 0.45],
+    [-1.52, 9.08, 0.22, 0.42],
+    [-1.56, 9.72, 0.22, 0.40],
+  ];
+  for (const [ax, ay, az, aw] of armSteps) {
+    addLibVox(ax, ay, az, aw, 0.74, aw, copperMain);
+  }
+  addLibVox(-1.58, 10.28, 0.22, 0.36, 0.58, 0.36, copperDark);
+  addLibVox(-1.58, 10.68, 0.22, 0.86, 0.26, 0.86, 0xd8a84a, 'metal');
+
+  const flameLocal = new THREE.Vector3(-1.58, 11.32, 0.22);
+  const flameWorld = new THREE.Vector3(
+    cx + flameLocal.x * cosY + flameLocal.z * sinY,
+    footY + flameLocal.y,
+    cz - flameLocal.x * sinY + flameLocal.z * cosY
+  );
+  torchLight.position.copy(flameWorld).add(new THREE.Vector3(0, 0.3, 0.2));
+
+  // Liberty Island dock & trees
+  vb.addBox('matte', cx + 4.9, 1.35, cz - 1.2, 2.8, 0.32, 1.6, 0x5c4a3c);
+  for (const [tx, tz] of [[-35.6, 33.5], [-35.0, 37.8], [-28.0, 37.6], [-29.0, 31.4]]) {
+    vb.addBox('matte', tx, baseY + 0.7, tz, 0.28, 1.0, 0.28, 0x4b3626);
+    vb.addBox('matte', tx, baseY + 1.65, tz, 1.28, 1.15, 1.28, 0x4a6d42, 0.08);
+  }
+
+  return flameWorld;
+}
+
+// --- 8G. TIMES SQUARE (Broadway diagonal, Red TKTS Steps, Plaza, Animated Billboards) ---
+const billboardTextures = [];
+
+function createBillboardPanel(x, y, z, w, h, rotY, styleIdx) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.NearestFilter;
+
+  const mat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = rotY;
+  scene.add(mesh);
+
+  billboardTextures.push({ canvas, ctx, tex, styleIdx });
+}
+
+function updateBillboards(u) {
+  const phase = u * Math.PI * 2;
+  for (const b of billboardTextures) {
+    const { ctx, tex, styleIdx } = b;
+    const W = 128, H = 128;
+    ctx.clearRect(0, 0, W, H);
+
+    if (styleIdx === 0) {
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      const s = 0.5 + 0.5 * Math.sin(phase);
+      grad.addColorStop(0, `rgb(255, ${Math.round(45 + 75 * s)}, 145)`);
+      grad.addColorStop(1, `rgb(35, ${Math.round(170 + 70 * (1 - s))}, 255)`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#fff380';
+      const scroll = (u * 128) % 128;
+      for (let i = -1; i <= 2; i++) {
+        ctx.fillRect(0, (i * 42 + scroll) % (H + 42) - 21, W, 10);
+      }
+      ctx.fillStyle = '#120826';
+      ctx.fillRect(10, 38, 108, 48);
+      ctx.fillStyle = '#ffec66';
+      ctx.font = 'bold 26px monospace';
+      ctx.fillText('BWAY', 26, 71);
+    } else if (styleIdx === 1) {
+      ctx.fillStyle = '#c81832';
+      ctx.fillRect(0, 0, W, H);
+      const pulse = 0.5 + 0.5 * Math.sin(phase * 2);
+      ctx.fillStyle = `rgb(255, ${Math.round(180 + 65 * pulse)}, 65)`;
+      ctx.fillRect(8, 8, 112, 54);
+      ctx.fillStyle = '#1a0a18';
+      ctx.font = 'bold 28px monospace';
+      ctx.fillText('NYC', 34, 46);
+      ctx.fillStyle = '#0d1528';
+      ctx.fillRect(0, 78, W, 34);
+      ctx.fillStyle = '#55f0ff';
+      ctx.font = 'bold 20px monospace';
+      const tx = 128 - ((u * 256) % 256);
+      ctx.fillText('LIVE • MIDTOWN • ', tx, 102);
+      ctx.fillText('LIVE • MIDTOWN • ', tx + 256, 102);
+    } else if (styleIdx === 2) {
+      ctx.fillStyle = '#0d2255';
+      ctx.fillRect(0, 0, W, H);
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+          const v = 0.5 + 0.5 * Math.sin(phase * 2 + r * 0.9 + c * 0.7);
+          ctx.fillStyle = v > 0.55 ? '#48f2ff' : (v > 0.25 ? '#7c5cff' : '#ff4d9e');
+          ctx.fillRect(6 + c * 20, 6 + r * 20, 15, 15);
+        }
+      }
+    } else {
+      ctx.fillStyle = '#1b1138';
+      ctx.fillRect(0, 0, W, H);
+      ctx.save();
+      ctx.translate(64, 64);
+      ctx.rotate(phase * 0.5);
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#ff9d2e' : '#ff3d6e';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 88, (i * Math.PI) / 4, ((i + 0.5) * Math.PI) / 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(18, 44, 92, 40);
+      ctx.fillStyle = '#140c2b';
+      ctx.font = 'bold 22px monospace';
+      ctx.fillText('SHOWS', 26, 72);
+    }
+    tex.needsUpdate = true;
+  }
+}
+
+function buildTimesSquare() {
+  const baseY = 2.0;
+
+  // Broadway diagonal plaza paving cutting boldly from (-2.5, -14.5) to (-12.5, -32.5)
+  for (let i = 0; i <= 28; i++) {
+    const t = i / 28;
+    const bx = -2.5 - t * 10.0;
+    const bz = -14.5 - t * 18.0;
+    vb.addBox('matte', bx, baseY + 0.16, bz, 4.2, 0.30, 1.4, 0x6f7380, 0.04, 0.50);
+  }
+
+  // Prominent GLOWING RED TKTS STEPS at north Duffy Square triangle (-7.2, -23.5)
+  const sx = -7.2, sz = -23.6;
+  for (let step = 0; step < 7; step++) {
+    const sw = 3.2 - step * 0.24;
+    const sh = 0.32;
+    const sy = baseY + 0.36 + step * 0.32;
+    const szStep = sz - step * 0.36;
+    vb.addHDR(sx, sy, szStep, sw, sh, 0.38, 2.25, 0.22, 0.30, 0.24);
+  }
+
+  // Billboard towers framing Times Square cleanly (leaving front plaza visible from harbor!)
+  const tsTowers = [
+    { x: -11.4, z: -21.2, wx: 4.0, wz: 4.2, h: 18.5, col: 0x3b4454 },
+    { x: -4.2,  z: -28.0, wx: 4.2, wz: 4.0, h: 16.5, col: 0x454a58 },
+    { x: -11.6, z: -28.2, wx: 4.0, wz: 4.2, h: 15.8, col: 0x3a4050 },
+    { x: -3.2,  z: -19.0, wx: 3.6, wz: 3.6, h: 13.5, col: 0x424a59 },
+  ];
+  for (const t of tsTowers) {
+    vb.addBox('matte', t.x, baseY + 0.25 + t.h * 0.5, t.z, t.wx, t.h, t.wz, t.col, 0.04);
+    vb.addBox('matte', t.x, baseY + 0.25 + t.h + 0.2, t.z, t.wx - 0.5, 0.4, t.wz - 0.5, 0x2c323e);
+  }
+
+  createBillboardPanel(-11.4, 13.0, -19.02, 3.6, 5.2, 0.0, 0);
+  createBillboardPanel(-9.32, 11.4, -21.2,  3.4, 4.4, Math.PI / 2, 1);
+  createBillboardPanel(-4.2,  11.8, -25.92, 3.8, 5.0, 0.0, 2);
+  createBillboardPanel(-11.6, 11.4, -26.02, 3.4, 4.6, 0.0, 3);
+  createBillboardPanel(-3.2,  10.2, -17.12, 3.2, 4.0, 0.0, 1);
+  createBillboardPanel(-6.8,  14.2, -25.92, 2.3, 3.2, 0.14, 0);
+
+  vb.addHDR(-5.8, 3.3, -20.8, 0.6, 0.9, 0.4, 0.45, 1.95, 2.35);
+  vb.addHDR(-8.8, 3.3, -22.5, 0.6, 0.9, 0.4, 2.25, 0.45, 1.45);
+}
+
+// --- 8H. CENTRAL PARK (Elongated footprint, Fall Foliage, Curving Paths, Lake, Bow Bridge) ---
+function buildCentralPark() {
+  const baseY = 2.0;
+  const xMin = -11.0, xMax = 11.0, zMin = -60.0, zMax = -35.0;
+
+  const isLake = (x, z) => {
+    const d1 = Math.hypot((x + 4.4) / 3.6, (z + 45.8) / 3.2);
+    const d2 = Math.hypot((x - 1.8) / 3.8, (z + 48.2) / 3.4);
+    const neck = Math.abs(x + 1.3) < 2.0 && Math.abs(z + 46.8) < 1.45;
+    return d1 < 1.0 || d2 < 1.0 || neck;
+  };
+
+  const isPath = (x, z) => {
+    const p1 = Math.abs(x - (-4.8 + Math.sin((z + 35) * 0.18) * 3.0)) < 0.78;
+    const p2 = Math.abs(x - (5.0 + Math.cos((z + 37) * 0.16) * 2.8)) < 0.78;
+    const p3 = Math.abs(z - (-40.5 + Math.sin(x * 0.25) * 1.4)) < 0.72;
+    const p4 = Math.abs(z - (-53.8 + Math.cos(x * 0.22) * 1.3)) < 0.72;
+    return p1 || p2 || p3 || p4;
+  };
+
+  for (let x = xMin; x <= xMax; x += 0.9) {
+    for (let z = zMin; z <= zMax; z += 0.9) {
+      if (isLake(x, z)) {
+        vb.addBox('glass', x, baseY + 0.08, z, 0.92, 0.16, 0.92, 0x16365c, 0.04);
+      } else if (isPath(x, z)) {
+        vb.addBox('matte', x, baseY + 0.28, z, 0.92, 0.34, 0.92, 0xb6ad9d, 0.05);
+      } else {
+        const grassCol = hash2(x, z) > 0.35 ? 0x4a6b3b : 0x5c733c;
+        vb.addBox('matte', x, baseY + 0.22, z, 0.92, 0.32, 0.92, grassCol, 0.06);
+      }
+    }
+  }
+
+  // Pale Sandstone Arch of BOW BRIDGE over the Lake neck!
+  const bCx = -1.3, bCz = -46.8;
+  const bridgeSpan = 4.6;
+  for (let i = -9; i <= 9; i++) {
+    const frac = i / 9;
+    const archY = baseY + 0.45 + (1 - frac * frac) * 1.55;
+    const bx = bCx + frac * (bridgeSpan * 0.5);
+    const bz = bCz + frac * 0.45;
+    vb.addBox('matte', bx, archY, bz, 0.34, 0.28, 1.12, 0xe0d8ca, 0.03);
+    vb.addBox('matte', bx, archY + 0.28, bz - 0.52, 0.28, 0.30, 0.10, 0xcfc7b8);
+    vb.addBox('matte', bx, archY + 0.28, bz + 0.52, 0.28, 0.30, 0.10, 0xcfc7b8);
+    if (Math.abs(i) === 9) {
+      vb.addBox('matte', bx, baseY + 0.55, bz, 0.55, 0.95, 1.32, 0xbab2a4);
+    }
+  }
+
+  // Rich layered FALL FOLIAGE voxel trees (slightly taller & vibrant so Central Park pops behind Midtown!)
+  const autumnPalette = [
+    0xe67228, // burnt orange
+    0xf2ae32, // golden amber
+    0xcf3a2c, // crimson maple
+    0xa65028, // russet bronze
+    0x50723b, // olive green
+    0xeb892c, // warm autumn gold
+  ];
+
+  for (let i = 0; i < 135; i++) {
+    const tx = xMin + 0.8 + rng() * (xMax - xMin - 1.6);
+    const tz = zMin + 0.8 + rng() * (zMax - zMin - 1.6);
+    if (isLake(tx, tz) || isPath(tx, tz)) continue;
+    if (Math.hypot(tx - bCx, tz - bCz) < 2.9) continue;
+
+    const h = 1.6 + rng() * 1.8;
+    const crownW = 1.45 + rng() * 1.3;
+    const col1 = autumnPalette[Math.floor(rng() * autumnPalette.length)];
+    const col2 = autumnPalette[Math.floor(rng() * autumnPalette.length)];
+
+    vb.addBox('matte', tx, baseY + 0.35 + h * 0.4, tz, 0.28, h * 0.8, 0.28, 0x4a3525);
+    vb.addBox('matte', tx, baseY + 0.35 + h, tz, crownW, crownW * 0.74, crownW, col1, 0.08);
+    vb.addBox('matte', tx + (rng() - 0.5) * 0.3, baseY + 0.35 + h + crownW * 0.48, tz + (rng() - 0.5) * 0.3, crownW * 0.70, crownW * 0.54, crownW * 0.70, col2, 0.08);
+  }
+
+  // Warm park lamp posts
+  for (let z = zMin + 2; z <= zMax - 2; z += 4.2) {
+    const lx1 = -4.8 + Math.sin((z + 35) * 0.18) * 3.0 + 0.95;
+    const lx2 = 5.0 + Math.cos((z + 37) * 0.16) * 2.8 - 0.95;
+    for (const lx of [lx1, lx2]) {
+      if (!isLake(lx, z)) {
+        vb.addBox('metal', lx, baseY + 1.0, z, 0.10, 1.4, 0.10, 0x353b44);
+        vb.addHDR(lx, baseY + 1.76, z, 0.20, 0.20, 0.20, 1.9, 1.35, 0.65);
+      }
+    }
+  }
+}
+
+// ============================================================================
+// 9. URBAN FABRIC (Dense Blocks, Water Towers, Fire Escapes, Rooftop Vents)
+// ============================================================================
+function addWaterTower(x, y, z) {
+  for (const [dx, dz] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) {
+    vb.addBox('metal', x + dx, y + 0.38, z + dz, 0.08, 0.76, 0.08, 0x383e48);
+  }
+  vb.addBox('matte', x, y + 1.12, z, 0.72, 0.84, 0.72, 0x825e40, 0.06);
+  vb.addBox('metal', x, y + 1.12, z, 0.76, 0.10, 0.76, 0x454c57);
+  vb.addBox('matte', x, y + 1.66, z, 0.56, 0.24, 0.56, 0x585e68);
+  vb.addBox('matte', x, y + 1.88, z, 0.28, 0.22, 0.28, 0x585e68);
+}
+
+function addFireEscape(x, y0, h, z) {
+  const ironCol = 0x262b33;
+  const floors = Math.floor(h / 1.45);
+  for (let f = 1; f < floors; f++) {
+    const fy = y0 + f * 1.42;
+    vb.addBox('metal', x, fy, z + 0.18, 1.12, 0.09, 0.32, ironCol);
+    vb.addBox('metal', x, fy + 0.24, z + 0.33, 1.12, 0.36, 0.06, ironCol);
+    vb.addBox('metal', x + (f % 2 === 0 ? 0.18 : -0.18), fy - 0.62, z + 0.25, 0.12, 1.38, 0.08, ironCol, 0, 0, 0, f % 2 === 0 ? 0.35 : -0.35);
+  }
+}
+
+const steamVents = [];
+
+function addCityBuilding(x, z, wx, wz, h, style) {
+  const y0 = 2.25;
+  const palettes = {
+    brick:     [0x8c4c3e, 0x7e4438, 0x995748, 0x73463a],
+    limestone: [0xa39c90, 0x928b80, 0xafa89b, 0x827e78],
+    glass:     [0x3c5673, 0x476382, 0x324963, 0x506e8f],
+    prewar:    [0x94816e, 0x827161, 0xa18e7b, 0x74665c],
+  };
+  const pal = palettes[style] || palettes.limestone;
+  const baseCol = pal[Math.floor(rng() * pal.length)];
+  const bucket = style === 'glass' ? 'glass' : 'matte';
+
+  const hasSetback = h > 11.0 && rng() < 0.65;
+  const mainH = hasSetback ? h * 0.72 : h;
+  vb.addBox(bucket, x, y0 + mainH * 0.5, z, wx, mainH, wz, baseCol, 0.04);
+
+  if (hasSetback) {
+    const topH = h - mainH;
+    vb.addBox(bucket, x, y0 + mainH + topH * 0.5, z, wx * 0.72, topH, wz * 0.72, baseCol, 0.04);
+    vb.addBox('matte', x, y0 + mainH + 0.12, z, wx + 0.16, 0.22, wz + 0.16, 0x6e7078);
+  }
+
+  const topW = hasSetback ? wx * 0.72 : wx;
+  const topD = hasSetback ? wz * 0.72 : wz;
+  vb.addBox('matte', x, y0 + h + 0.12, z, topW + 0.14, 0.24, topD + 0.14, 0x666a74, 0.03);
+
+  const floors = Math.max(2, Math.floor(mainH / 1.08));
+  const colsX = Math.max(2, Math.floor(wx / 0.90));
+  const colsZ = Math.max(2, Math.floor(wz / 0.90));
+  const litRate = style === 'glass' ? 0.40 : 0.48;
+
+  for (let f = 0; f < floors; f++) {
+    const wy = y0 + 0.78 + f * 1.06;
+    if (wy > y0 + mainH - 0.52) break;
+
+    for (let c = 0; c < colsX; c++) {
+      const fx = x - wx * 0.36 + (colsX === 1 ? 0 : (c / (colsX - 1)) * wx * 0.72);
+      if (rng() < litRate) {
+        const isCool = style === 'glass' && rng() < 0.32;
+        vb.addHDR(
+          fx, wy, z + wz * 0.5 + 0.06, 0.40, 0.48, 0.05,
+          isCool ? 0.80 : 1.38 + rng() * 0.25,
+          isCool ? 1.10 : 0.98 + rng() * 0.20,
+          isCool ? 1.40 : 0.48 + rng() * 0.16
+        );
+      } else if (style !== 'glass') {
+        vb.addBox('glass', fx, wy, z + wz * 0.5 + 0.05, 0.40, 0.48, 0.05, 0x202e42);
+      }
+    }
+
+    for (const sgn of [1, -1]) {
+      for (let c = 0; c < colsZ; c++) {
+        if (rng() < litRate * 0.78) {
+          const fz = z - wz * 0.36 + (colsZ === 1 ? 0 : (c / (colsZ - 1)) * wz * 0.72);
+          const isCool = style === 'glass' && rng() < 0.28;
+          vb.addHDR(
+            x + sgn * (wx * 0.5 + 0.06), wy, fz, 0.05, 0.48, 0.40,
+            isCool ? 0.80 : 1.34 + rng() * 0.22,
+            isCool ? 1.08 : 0.95 + rng() * 0.18,
+            isCool ? 1.35 : 0.46 + rng() * 0.14
+          );
+        }
+      }
+    }
+  }
+
+  const roofY = y0 + h + 0.24;
+  if ((style === 'brick' || style === 'prewar') && h < 13 && rng() < 0.52) {
+    addWaterTower(x + (rng() - 0.5) * topW * 0.32, roofY, z + (rng() - 0.5) * topD * 0.32);
+  }
+  if (rng() < 0.58) {
+    const vx = x + (rng() - 0.5) * topW * 0.38;
+    const vz = z + (rng() - 0.5) * topD * 0.38;
+    vb.addBox('metal', vx, roofY + 0.32, vz, 0.76, 0.56, 0.66, 0x6e7685, 0.05);
+    if (steamVents.length < 30 && rng() < 0.22) {
+      steamVents.push({ x: vx, y: roofY + 0.75, z: vz, offset: rng() });
+    }
+  }
+  if (h > 15 && rng() < 0.32) {
+    vb.addBox('metal', x, roofY + 1.5, z, 0.12, 3.0, 0.12, 0xb8c4d4);
+    vb.addHDR(x, roofY + 3.05, z, 0.22, 0.22, 0.22, 2.3, 0.32, 0.22);
+  }
+  if (style === 'brick' && h >= 4.5 && h <= 11.5 && rng() < 0.50) {
+    addFireEscape(x, y0, mainH, z + wz * 0.5);
+  }
+}
+
+function buildManhattanUrbanFabric() {
+  const avenues = [-11.5, -5.0, 1.5, 8.0];
+  const crossStreets = [20.0, 13.5, 6.5, -0.5, -7.5, -14.5, -22.0, -29.5, -35.0, -45.0, -54.0];
+
+  // Street lane dashes & warm streetlamps along avenues
+  for (const ax of avenues) {
+    for (let z = -58; z <= 22; z += 2.2) {
+      if (!isManhattan(ax, z)) continue;
+      if (z < -35.0 && z > -60.0 && ax > -11.0 && ax < 11.0) continue;
+      vb.addBox('matte', ax, 2.04, z, 0.14, 0.04, 0.9, 0xba9c4b);
+      if (Math.abs(z % 6.6) < 1.2) {
+        vb.addHDR(ax + 1.02, 3.45, z, 0.18, 0.18, 0.18, 1.9, 1.32, 0.55);
+      }
+    }
+  }
+
+  // Whitehall Staten Island Ferry Terminal & Battery Park at southern tip
+  vb.addBox('matte', -2.5, 3.6, 24.4, 6.2, 3.2, 3.0, 0x4c5869, 0.04);
+  vb.addBox('glass', -2.5, 3.8, 25.95, 4.8, 1.8, 0.12, 0x3b6084);
+  vb.addHDR(-2.5, 3.9, 26.02, 4.2, 0.65, 0.06, 1.5, 1.22, 0.68);
+  for (const [bx, bz] of [[-7.2, 22.8], [-5.2, 23.6], [1.8, 23.2], [3.6, 21.8], [-8.8, 20.5]]) {
+    vb.addBox('matte', bx, 2.6, bz, 0.25, 0.9, 0.25, 0x4b3626);
+    vb.addBox('matte', bx, 3.4, bz, 1.25, 1.15, 1.25, 0x4c6b3f, 0.08);
+  }
+
+  const isReserved = (x, z, wx, wz) => {
+    if (
+      !isManhattan(x - wx * 0.50, z - wz * 0.50) ||
+      !isManhattan(x + wx * 0.50, z - wz * 0.50) ||
+      !isManhattan(x - wx * 0.50, z + wz * 0.50) ||
+      !isManhattan(x + wx * 0.50, z + wz * 0.50)
+    ) return true;
+
+    for (const ax of avenues) {
+      if (Math.abs(x - ax) < wx * 0.5 + 0.96) return true;
+    }
+    for (const cz of crossStreets) {
+      if (Math.abs(z - cz) < wz * 0.5 + 0.92) return true;
+    }
+
+    if (z < -34.5 && z > -60.5 && x > -11.4 && x < 11.4) return true; // Central Park
+    if (z > 21.4) return true; // Battery Park
+    if (Math.hypot(x - (-12.2), z - 14.0) < 6.0) return true; // 1WTC
+    if (Math.hypot(x - 3.5, z - (-22.0)) < 6.4) return true; // ESB
+    if (Math.hypot(x - 14.6, z - (-19.2)) < 5.0) return true; // Chrysler
+    // Times Square Broadway diagonal
+    if (z < -14.8 && z > -32.8) {
+      const t = (-14.8 - z) / 18.0;
+      const bwayX = -2.5 - t * 10.0;
+      if (Math.abs(x - bwayX) < wx * 0.5 + 3.2) return true;
+    }
+    if (x > 6.5 && z > 6.8 && z < 13.5) return true; // Brooklyn Bridge approach
+    return false;
+  };
+
+  // Pack Manhattan blocks densely on a finer 2.55 grid so there are ZERO barren asphalt patches!
+  const placed = [];
+  for (let gx = -17.2; gx <= 15.8; gx += 2.55) {
+    for (let gz = -60.5; gz <= 21.0; gz += 2.55) {
+      const x = gx + (rng() - 0.5) * 0.45;
+      const z = gz + (rng() - 0.5) * 0.45;
+      const wx = 2.0 + rng() * 1.45;
+      const wz = 2.0 + rng() * 1.45;
+
+      if (isReserved(x, z, wx, wz)) continue;
+      let hit = false;
+      for (const p of placed) {
+        if (Math.abs(x - p.x) < (wx + p.wx) * 0.50 && Math.abs(z - p.z) < (wz + p.wz) * 0.50) {
+          hit = true; break;
+        }
+      }
+      if (hit) continue;
+
+      let h, style;
+      if (z > 4.5) {
+        // Lower Manhattan / FiDi (leaving breathing room around 1WTC!)
+        const dWtc = Math.hypot(x - (-12.2), z - 14.0);
+        const cap = dWtc < 9.5 ? 14.5 : 22.0;
+        h = 8.0 + rng() * (cap - 8.0);
+        style = rng() < 0.45 ? 'glass' : (rng() < 0.72 ? 'limestone' : 'prewar');
+      } else if (z > -11.5) {
+        // SoHo / Tribeca / Midtown South valley (dense mid-rise brick with water towers & fire escapes!)
+        h = 4.5 + rng() * 6.0;
+        style = rng() < 0.65 ? 'brick' : 'prewar';
+      } else if (z > -34.5) {
+        // Midtown grid (taller towers, stepping gently lower around ESB, Chrysler & Central Park South!)
+        const dEsb = Math.hypot(x - 3.5, z - (-22.0));
+        const dChr = Math.hypot(x - 14.6, z - (-19.2));
+        let cap = 21.5;
+        if (dEsb < 10.5 || dChr < 8.5) cap = 14.5;
+        if (z < -26.5 && x > -8.5 && x < 11.5) cap = 9.5; // open sightline into Central Park!
+        h = 7.5 + rng() * (cap - 7.5);
+        style = rng() < 0.48 ? 'glass' : (rng() < 0.78 ? 'limestone' : 'brick');
+      } else {
+        // Upper East & Upper West flanking Central Park
+        h = 6.0 + rng() * 6.2;
+        style = rng() < 0.5 ? 'prewar' : 'brick';
+      }
+
+      addCityBuilding(x, z, wx, wz, h, style);
+      placed.push({ x, z, wx, wz });
+    }
+  }
+
+  // Dense West-Side Hudson waterfront row (Hell's Kitchen / Chelsea / Hudson Yards mid-rise brick & glass)
+  for (let gz = -56; gz <= 4; gz += 3.2) {
+    const b = manhattanBoundsX(gz);
+    if (!b) continue;
+    const x = b[0] + 1.85;
+    const wx = 2.4, wz = 2.5;
+    if (isReserved(x, gz, wx, wz)) continue;
+    let hit = false;
+    for (const p of placed) {
+      if (Math.abs(x - p.x) < (wx + p.wx) * 0.50 && Math.abs(gz - p.z) < (wz + p.wz) * 0.50) {
+        hit = true; break;
+      }
+    }
+    if (!hit) {
+      const h = gz < -12 ? 7.5 + rng() * 6.5 : 4.8 + rng() * 4.5;
+      addCityBuilding(x, gz, wx, wz, h, rng() < 0.55 ? 'brick' : 'prewar');
+      placed.push({ x, z: gz, wx, wz });
+    }
+  }
+
+  // Key Financial District cluster towers (well below 1WTC!)
+  const fidiAccents = [
+    { x: -1.4, z: 16.5, wx: 3.3, wz: 3.3, h: 21.5, style: 'limestone' },
+    { x: 4.5,  z: 16.2, wx: 3.2, wz: 3.2, h: 19.0, style: 'glass' },
+    { x: -1.8, z: 9.8,  wx: 3.2, wz: 3.0, h: 20.0, style: 'limestone' },
+    { x: 4.6,  z: 10.2, wx: 3.0, wz: 3.0, h: 16.5, style: 'glass' },
+  ];
+  for (const fa of fidiAccents) {
+    let hit = false;
+    for (const p of placed) {
+      if (Math.abs(fa.x - p.x) < (fa.wx + p.wx) * 0.48 && Math.abs(fa.z - p.z) < (fa.wz + p.wz) * 0.48) {
+        hit = true; break;
+      }
+    }
+    if (!hit) {
+      addCityBuilding(fa.x, fa.z, fa.wx, fa.wz, fa.h, fa.style);
+      placed.push(fa);
+    }
+  }
+}
+
+// ============================================================================
+// 10. TRUE LINEAR BLUE-HOUR HARBOR WATER SHADER (Organic Chop & Vivid Reflections)
+// ============================================================================
+const waterUniforms = {
+  uPhase: { value: 0.0 },
+  uFerryPos: { value: new THREE.Vector3(-18, 0, 38) },
+  uFerryDir: { value: new THREE.Vector2(-1, 0) },
+  uTaxiPos: { value: new THREE.Vector3(26, 0, 12) },
+  uTaxiDir: { value: new THREE.Vector2(0, -1) },
+  uCamPos: { value: new THREE.Vector3(0, 95, 200) },
+};
+
+function buildHarborWater() {
+  const geo = new THREE.PlaneGeometry(106, 122, 168, 188);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(4.5, 0.0, -7.5);
+
+  const pos = geo.attributes.position;
+  const landMask = new Float32Array(pos.count);
+  const rimMask = new Float32Array(pos.count);
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const inside = isInsideIslandShelf(x, z);
+    const land = isManhattan(x, z) || isBrooklyn(x, z) || isLibertyIsland(x, z);
+
+    let shoreDist = 1.0;
+    if (inside && !land) {
+      let near = false;
+      for (const [dx, dz] of [[1.4,0],[-1.4,0],[0,1.4],[0,-1.4],[1,1],[-1,-1],[1,-1],[-1,1]]) {
+        if (isManhattan(x + dx, z + dz) || isBrooklyn(x + dx, z + dz) || isLibertyIsland(x + dx, z + dz)) {
+          near = true; break;
+        }
+      }
+      shoreDist = near ? 0.16 : 1.0;
+    }
+
+    let nearLip = 0.0;
+    if (inside && !land) {
+      if (
+        !isInsideIslandShelf(x + 2.0, z) ||
+        !isInsideIslandShelf(x - 2.0, z) ||
+        !isInsideIslandShelf(x, z + 2.0) ||
+        !isInsideIslandShelf(x, z - 2.0)
+      ) {
+        nearLip = 1.0;
+      }
+    }
+
+    if (!inside || land) {
+      pos.setY(i, -4.5);
+      landMask[i] = 0.0;
+    } else {
+      landMask[i] = shoreDist;
+    }
+    rimMask[i] = nearLip;
+  }
+
+  geo.setAttribute('aWaterMask', new THREE.BufferAttribute(landMask, 1));
+  geo.setAttribute('aRimMask', new THREE.BufferAttribute(rimMask, 1));
+  geo.computeVertexNormals();
+
+  const waterMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: true,
+    uniforms: waterUniforms,
+    vertexShader: /* glsl */`
+      attribute float aWaterMask;
+      attribute float aRimMask;
+      uniform float uPhase;
+      varying vec3 vWorldPos;
+      varying float vMask;
+      varying float vRim;
+
+      void main() {
+        vMask = aWaterMask;
+        vRim = aRimMask;
+        vec3 p = position;
+        if (aWaterMask > 0.01) {
+          float w1 = sin(p.x * 0.37 + p.z * 0.29 + uPhase * 2.0) * 0.10;
+          float w2 = cos(p.x * 0.58 - p.z * 0.44 - uPhase * 3.0) * 0.07;
+          float w3 = sin(p.x * 0.91 + p.z * 1.13 + uPhase * 4.0) * 0.04;
+          p.y += (w1 + w2 + w3) * (1.0 - aRimMask * 0.5);
+        }
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      uniform float uPhase;
+      uniform vec3 uFerryPos;
+      uniform vec2 uFerryDir;
+      uniform vec3 uTaxiPos;
+      uniform vec2 uTaxiDir;
+      uniform vec3 uCamPos;
+      varying vec3 vWorldPos;
+      varying float vMask;
+      varying float vRim;
+
+      // Multi-directional rotated wave octaves for crisp, organic non-banded harbor chop!
+      float waveHeight(vec2 p, float ph) {
+        float h = 0.0;
+        h += sin(dot(p, vec2(0.55, 0.32)) + ph * 2.0) * 0.28;
+        h += sin(dot(p, vec2(-0.48, 0.67)) - ph * 3.0) * 0.24;
+        h += sin(dot(p, vec2(0.82, -0.71)) + ph * 4.0) * 0.17;
+        h += sin(dot(p, vec2(-1.15, -0.84)) - ph * 5.0) * 0.12;
+        h += sin(dot(p, vec2(1.75, 1.32)) + ph * 6.0) * 0.07;
+        h += sin(dot(p, vec2(-2.10, 1.55)) - ph * 4.0) * 0.05;
+        return h;
+      }
+
+      float boatWake(vec2 wp, vec2 bp, vec2 dir, float scale) {
+        vec2 rel = wp - bp;
+        float along = dot(rel, dir);
+        float across = abs(dot(rel, vec2(-dir.y, dir.x)));
+        float bow = exp(-pow((along - 1.8 * scale) / (0.65 * scale), 2.0) - pow(across / (0.85 * scale), 2.0));
+        float trail = 0.0;
+        if (along < 1.3 * scale && along > -15.0 * scale) {
+          float distBack = max(0.0, 1.3 * scale - along);
+          float armWidth = 0.45 * scale + distBack * 0.27;
+          float armEdge = exp(-pow((across - armWidth) / (0.34 * scale + distBack * 0.032), 2.0));
+          float centerChurn = exp(-pow(across / (0.42 * scale), 2.0)) * 0.52;
+          float ripple = 0.62 + 0.38 * sin(distBack * 3.0 - uPhase * 6.0);
+          float fade = smoothstep(15.0 * scale, 0.5 * scale, distBack);
+          trail = (armEdge + centerChurn) * ripple * fade;
+        }
+        return clamp(bow * 1.15 + trail * 0.95, 0.0, 1.2);
+      }
+
+      void main() {
+        if (vMask < 0.02) discard;
+
+        vec2 p = vWorldPos.xz;
+        float eps = 0.25;
+        float hc = waveHeight(p, uPhase);
+        float hx = waveHeight(p + vec2(eps, 0.0), uPhase);
+        float hz = waveHeight(p + vec2(0.0, eps), uPhase);
+        vec3 N = normalize(vec3((hc - hx) * 0.85, 1.0, (hc - hz) * 0.85));
+        vec3 V = normalize(uCamPos - vWorldPos);
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+
+        // TRUE LINEAR blue-hour deep harbor water colors (so ACES+sRGB renders rich deep indigo-teal!)
+        vec3 deepWater = vec3(0.012, 0.034, 0.088);
+        vec3 midBlue   = vec3(0.032, 0.082, 0.175);
+        vec3 peachSky  = vec3(0.280, 0.115, 0.085);
+
+        float westBand = smoothstep(26.0, -38.0, p.x) * 0.55 + 0.12;
+        vec3 reflCol = mix(midBlue, peachSky, westBand * 0.48);
+        vec3 col = mix(deepWater, reflCol, 0.18 + 0.62 * fresnel);
+
+        // Multi-scale organic broken wave-glint masks (zero regular stripes!)
+        float waveSlope = clamp(0.5 + N.z * 2.8 + N.x * 1.6, 0.0, 1.0);
+        float microChop1 = sin(p.y * 4.6 + N.x * 12.0 + uPhase * 3.0) * cos(p.x * 2.3 - N.z * 9.0 - uPhase * 2.0);
+        float microChop2 = sin(p.y * 7.8 - p.x * 1.9 - uPhase * 4.0) * cos(p.x * 4.1 + p.y * 2.7 + uPhase * 3.0);
+        float glintA = smoothstep(-0.25, 0.72, microChop1 * 0.55 + microChop2 * 0.45 + (waveSlope - 0.5) * 0.85);
+        float glintB = smoothstep(-0.20, 0.75, microChop2 * 0.60 - microChop1 * 0.40 + (waveSlope - 0.5) * 0.80);
+
+        // 1. Amber Brooklyn Bridge lights breaking up delicately across the East River!
+        float brLineZ = 10.2 + (p.x - 11.0) * 0.19;
+        if (p.x > 12.0 && p.x < 40.5) {
+          float brSpread = exp(-pow((p.y - (brLineZ + 4.2)) / 9.8, 2.0));
+          float spanFade = smoothstep(12.0, 16.5, p.x) * smoothstep(40.5, 36.0, p.x);
+          col += vec3(0.56, 0.21, 0.04) * brSpread * spanFade * (0.28 + 0.72 * glintA) * 0.68;
+        }
+
+        // 2. Warm Lower Manhattan & Midtown skyline windows reflecting softly in harbor & Hudson
+        float manRefl = exp(-pow((p.x + 1.5) / 14.0, 2.0)) * exp(-pow((p.y - 31.0) / 11.5, 2.0));
+        col += vec3(0.38, 0.18, 0.06) * manRefl * (0.30 + 0.70 * glintB) * 0.55;
+
+        // 3. Subtle magenta/cyan Times Square bounce on west Hudson water
+        float tsRefl = exp(-pow((p.x + 21.0) / 7.5, 2.0)) * exp(-pow((p.y + 18.0) / 13.0, 2.0));
+        col += vec3(0.24, 0.08, 0.22) * tsRefl * (0.3 + 0.7 * glintA) * 0.45;
+
+        // 4. Statue of Liberty golden torch reflection shimmering in harbor south of Liberty Island
+        float torchRefl = exp(-pow((p.x + 31.8) / 3.8, 2.0)) * exp(-pow((p.y - 42.5) / 6.0, 2.0));
+        col += vec3(0.75, 0.34, 0.06) * torchRefl * (0.35 + 0.65 * glintA) * 0.72;
+
+        // 5. Warm cabin light reflections directly on the water under Staten Island Ferry & Water Taxi!
+        float ferryGlow = exp(-dot(p - uFerryPos.xz, p - uFerryPos.xz) / 11.5);
+        col += vec3(0.92, 0.36, 0.07) * ferryGlow * (0.48 + 0.52 * glintA) * 0.85;
+
+        float taxiGlow = exp(-dot(p - uTaxiPos.xz, p - uTaxiPos.xz) / 8.0);
+        col += vec3(0.88, 0.48, 0.10) * taxiGlow * (0.48 + 0.52 * glintB) * 0.82;
+
+        // 6. Crisp white-cyan bow waves & V-shaped wakes!
+        float wFerry = boatWake(p, uFerryPos.xz, uFerryDir, 1.18);
+        float wTaxi  = boatWake(p, uTaxiPos.xz, uTaxiDir, 0.88);
+        float wakeFoam = clamp(wFerry + wTaxi, 0.0, 1.0);
+        col = mix(col, vec3(0.46, 0.68, 0.86), wakeFoam * 0.85);
+
+        // 7. Subtle shoreline ripples & waterfall lip crest foam (focused on front/side spillway!)
+        float shoreFoam = (1.0 - smoothstep(0.10, 0.50, vMask)) * (0.35 + 0.65 * glintB);
+        col = mix(col, vec3(0.18, 0.36, 0.54), shoreFoam * 0.38);
+
+        float frontBias = smoothstep(-10.0, 32.0, p.y);
+        float lipAccel = smoothstep(0.35, 0.98, vRim) * (0.30 + 0.70 * frontBias);
+        col = mix(col, vec3(0.15, 0.38, 0.58), lipAccel * 0.55);
+        col += vec3(0.18, 0.32, 0.44) * lipAccel * (0.45 + 0.55 * sin(p.x * 1.9 - uPhase * 4.0)) * 0.35;
+
+        // Crisp peach sunset specular glints dancing on wave crests
+        vec3 L = normalize(vec3(-0.68, 0.28, 0.25));
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 42.0);
+        col += vec3(0.85, 0.42, 0.22) * spec * 0.55;
+
+        gl_FragColor = vec4(col, 0.96);
+      }
+    `,
+  });
+
+  const waterMesh = new THREE.Mesh(geo, waterMat);
+  waterMesh.receiveShadow = true;
+  scene.add(waterMesh);
+}
+
+// ============================================================================
+// 11. WATERFALL RIBBONS (Broad Front Falls, Thinner Side Falls) & MIST
+// ============================================================================
+const waterfallMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  uniforms: {
+    uPhase: { value: 0.0 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform float uPhase;
+    varying vec2 vUv;
+
+    void main() {
+      float u = uPhase / 6.2831853;
+      float colCell = floor(vUv.x * 9.0);
+      float colSeed = fract(sin(colCell * 91.7) * 43758.5);
+      float streak1 = smoothstep(0.25, 0.85, sin((vUv.y * 2.0 + u * 4.0 + colSeed) * 6.2831853) * 0.5 + 0.5);
+      float streak2 = smoothstep(0.38, 0.92, cos((vUv.y * 3.0 + u * 6.0 - colSeed * 2.0) * 6.2831853) * 0.5 + 0.5);
+
+      float topCrest = smoothstep(0.75, 0.99, vUv.y);
+      float botFade = smoothstep(0.0, 0.36, vUv.y);
+      float edgeFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+
+      // Linear blue-hour waterfall colors
+      vec3 waterBlue = vec3(0.08, 0.24, 0.46);
+      vec3 foamWhite = vec3(0.45, 0.68, 0.88);
+      vec3 col = mix(waterBlue, foamWhite, clamp(streak1 * 0.52 + streak2 * 0.42 + topCrest * 0.72, 0.0, 1.0));
+      float alpha = (0.52 + 0.38 * topCrest + 0.16 * streak1) * botFade * edgeFade;
+
+      gl_FragColor = vec4(col, alpha);
+    }
+  `,
+});
+
+const mistPuffs = [];
+
+function buildWaterfallsAndMist() {
+  const wfGroup = new THREE.Group();
+  const falls = [];
+
+  for (let i = 0; i < 64; i++) {
+    const ang = (i / 64) * Math.PI * 2;
+    let lipR = 0;
+    for (let r = 20; r <= 68; r += 0.6) {
+      const px = 4.5 + Math.cos(ang) * r;
+      const pz = -7.5 + Math.sin(ang) * r;
+      if (isInsideIslandShelf(px, pz)) lipR = r;
+    }
+    const lx = 4.5 + Math.cos(ang) * (lipR + 1.55);
+    const lz = -7.5 + Math.sin(ang) * (lipR + 1.55);
+    const inX = 4.5 + Math.cos(ang) * (lipR - 1.8);
+    const inZ = -7.5 + Math.sin(ang) * (lipR - 1.8);
+    if (isManhattan(inX, inZ) || isBrooklyn(inX, inZ) || isLibertyIsland(inX, inZ)) continue;
+
+    // Sculpted broad ribbons along front harbor lip with dramatic rock strata windows between them!
+    const isFront = lz > 24;
+    const isSide = lz > -22 && lz <= 24;
+    if (!isFront && !isSide) continue;
+    if (isFront && (i % 3 === 1)) continue; // reveal rich stratified voxel cliffs & stepped ledges between broad falls!
+    if (isSide && i % 4 !== 0) continue;
+
+    const ribbonW = isFront ? 5.8 : 2.0;
+    const dropH = isFront ? (18.5 + rng() * 7.5) : (11.5 + rng() * 5.5);
+    const rotY = Math.atan2(Math.cos(ang), Math.sin(ang));
+
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(ribbonW, dropH), waterfallMat);
+    plane.position.set(lx, -dropH * 0.5 + 0.05, lz);
+    plane.rotation.y = rotY;
+    wfGroup.add(plane);
+
+    falls.push({ lx, lz, dropH, ang, isFront });
+  }
+  scene.add(wfGroup);
+
+  // Soft clustered translucent mist puffs hugging the waterfall lips & splash plumes (no stray blocky cubes!)
+  const mistGeo = new THREE.BoxGeometry(1, 1, 1);
+  const mistMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.32, 0.48, 0.68),
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+  });
+
+  const mistCount = 240;
+  const mistMesh = new THREE.InstancedMesh(mistGeo, mistMat, mistCount);
+  mistMesh.frustumCulled = false;
+  scene.add(mistMesh);
+
+  for (let i = 0; i < mistCount; i++) {
+    const f = falls[i % falls.length];
+    mistPuffs.push({
+      baseX: f.lx + (rng() - 0.5) * 3.6,
+      baseY: -f.dropH * (0.42 + rng() * 0.52),
+      baseZ: f.lz + (rng() - 0.5) * 3.6,
+      outX: Math.cos(f.ang),
+      outZ: Math.sin(f.ang),
+      size: (f.isFront ? 1.55 : 1.05) + rng() * 1.45,
+      offset: rng(),
+      speed: rng() > 0.5 ? 2 : 3,
+    });
+  }
+  return mistMesh;
+}
+
+// ============================================================================
+// 12. STREET LIFE, TRAFFIC, PEDESTRIANS, BOATS, GULLS, STEAM & TORCH FLAME
+// ============================================================================
+function buildStopGoTrajectory(routeLen, stopPositions, isNS, cyclesPerLoop = 1) {
+  const N = 1200;
+  const dt = LOOP_DURATION / N;
+  const baseSpeed = (cyclesPerLoop * routeLen) / (LOOP_DURATION * 0.58);
+  let speedScale = 1.0;
+  let table = new Float32Array(N + 1);
+
+  for (let pass = 0; pass < 4; pass++) {
+    let s = 0;
+    table[0] = 0;
+    for (let i = 0; i < N; i++) {
+      const t = i * dt;
+      const uCycle = (t % 6.0) / 6.0;
+      const isRed = isNS ? (uCycle >= 0.48) : (uCycle < 0.48 || uCycle >= 0.96);
+
+      let blocked = false;
+      if (isRed) {
+        const sMod = ((s % routeLen) + routeLen) % routeLen;
+        for (const sp of stopPositions) {
+          const distToStop = sp - sMod;
+          if (distToStop >= 0.0 && distToStop < 1.35) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      s += (blocked ? 0.0 : baseSpeed * speedScale) * dt;
+      table[i + 1] = s;
+    }
+    const targetDist = cyclesPerLoop * routeLen;
+    if (s > 0.01) speedScale *= targetDist / s;
+  }
+
+  const finalS = table[N];
+  const targetDist = cyclesPerLoop * routeLen;
+  for (let i = 0; i <= N; i++) {
+    table[i] = (table[i] / finalS) * targetDist;
+  }
+  return table;
+}
+
+function sampleTable(table, u) {
+  const N = table.length - 1;
+  const f = (((u % 1) + 1) % 1) * N;
+  const i0 = Math.floor(f);
+  const i1 = Math.min(N, i0 + 1);
+  return table[i0] + (table[i1] - table[i0]) * (f - i0);
+}
+
+const trafficSignals = [];
+const vehicles = [];
+
+function createVehicleMesh(isBus) {
+  const g = new THREE.Group();
+  if (isBus) {
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.66, 0.60, 1.65),
+      new THREE.MeshStandardMaterial({ color: 0xe8eef7, roughness: 0.45 })
+    );
+    body.position.y = 0.36;
+    g.add(body);
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.69, 0.17, 1.67),
+      new THREE.MeshStandardMaterial({ color: 0x1d5bbf, roughness: 0.4 })
+    );
+    stripe.position.y = 0.25;
+    g.add(stripe);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.13, 0.08), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.9, 1.1), toneMapped: false }));
+    hl.position.set(0, 0.25, 0.84);
+    g.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.13, 0.08), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.26, 0.2), toneMapped: false }));
+    tl.position.set(0, 0.25, -0.84);
+    g.add(tl);
+  } else {
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.54, 0.30, 1.04),
+      new THREE.MeshStandardMaterial({ color: 0xf7bc1e, roughness: 0.36, metalness: 0.15 })
+    );
+    body.position.y = 0.21;
+    g.add(body);
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.22, 0.54),
+      new THREE.MeshStandardMaterial({ color: 0xf9ca3e, roughness: 0.34 })
+    );
+    cabin.position.set(0, 0.42, -0.04);
+    g.add(cabin);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.95, 1.25), toneMapped: false }));
+    hl.position.set(0, 0.21, 0.53);
+    g.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.25, 0.2), toneMapped: false }));
+    tl.position.set(0, 0.21, -0.53);
+    g.add(tl);
+  }
+  return g;
+}
+
+function buildTrafficAndSignals() {
+  const sigIntersections = [
+    [-5.0, 13.5], [-5.0, -0.5], [-5.0, -14.5], [-5.0, -29.5],
+    [1.5, 13.5],  [1.5, -0.5],  [1.5, -14.5],  [1.5, -29.5],
+    [8.0, 6.5],   [8.0, -7.5],  [8.0, -22.0],  [-11.5, -14.5],
+  ];
+  const sigGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+  for (const [ix, iz] of sigIntersections) {
+    vb.addBox('metal', ix + 1.02, 3.0, iz + 1.02, 0.10, 1.9, 0.10, 0x383e46);
+    const matNS = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 2.2, 0.5), toneMapped: false });
+    const meshNS = new THREE.Mesh(sigGeo, matNS);
+    meshNS.position.set(ix + 1.02, 3.95, iz + 1.02);
+    scene.add(meshNS);
+    trafficSignals.push({ mat: matNS, isNS: true });
+  }
+
+  const routes = [
+    { type: 'line', p0: new THREE.Vector3(-5.35, 2.02, 20.5), p1: new THREE.Vector3(-5.35, 2.02, -34.5), isNS: true, stops: [7.0, 21.0, 35.0, 49.0], count: 7, buses: 2 },
+    { type: 'line', p0: new THREE.Vector3(-4.65, 2.02, -34.5), p1: new THREE.Vector3(-4.65, 2.02, 20.5), isNS: true, stops: [6.0, 20.0, 34.0, 48.0], count: 6, buses: 1 },
+    { type: 'line', p0: new THREE.Vector3(1.15,  2.02, 20.5), p1: new THREE.Vector3(1.15,  2.02, -34.5), isNS: true, stops: [7.0, 21.0, 35.0, 49.0], count: 7, buses: 2 },
+    { type: 'line', p0: new THREE.Vector3(8.35,  2.02, -34.5), p1: new THREE.Vector3(8.35,  2.02, 18.5), isNS: true, stops: [13.5, 28.0, 42.0], count: 6, buses: 1 },
+    { type: 'line', p0: new THREE.Vector3(-11.8, 2.02, 16.5), p1: new THREE.Vector3(-11.8, 2.02, -55.0), isNS: true, stops: [16.0, 31.0, 46.0], count: 7, buses: 2 },
+    { type: 'line', p0: new THREE.Vector3(-15.5, 2.02, -14.5), p1: new THREE.Vector3(14.5, 2.02, -14.5), isNS: false, stops: [4.0, 10.5, 17.0, 23.5], count: 4, buses: 1 },
+    { type: 'line', p0: new THREE.Vector3(14.5,  2.02, -0.5),  p1: new THREE.Vector3(-15.5, 2.02, -0.5), isNS: false, stops: [6.5, 13.0, 19.5], count: 4, buses: 1 },
+    { type: 'line', p0: new THREE.Vector3(-12.0, 2.02, 13.5),  p1: new THREE.Vector3(10.5,  2.02, 13.5), isNS: false, stops: [7.0, 13.5], count: 3, buses: 0 },
+    { type: 'line', p0: new THREE.Vector3(-15.0, 2.02, -29.5), p1: new THREE.Vector3(15.0,  2.02, -29.5), isNS: false, stops: [10.0, 16.5], count: 4, buses: 1 },
+    { type: 'line', p0: new THREE.Vector3(-1.8,  2.02, -14.2), p1: new THREE.Vector3(-11.8, 2.02, -31.8), isNS: true, stops: [7.5, 14.5], count: 5, buses: 0 },
+    { type: 'bridge', lat: -1.28, dir: 1,  count: 5, buses: 1 },
+    { type: 'bridge', lat: +1.28, dir: -1, count: 5, buses: 0 },
+  ];
+
+  for (const r of routes) {
+    if (r.type === 'line') {
+      const len = r.p0.distanceTo(r.p1);
+      const table = buildStopGoTrajectory(len, r.stops, r.isNS, 1);
+      for (let i = 0; i < r.count; i++) {
+        const mesh = createVehicleMesh(i < r.buses);
+        scene.add(mesh);
+        vehicles.push({ mesh, route: r, len, table, phaseOffset: i / r.count });
+      }
+    } else {
+      for (let i = 0; i < r.count; i++) {
+        const mesh = createVehicleMesh(i < r.buses);
+        scene.add(mesh);
+        vehicles.push({ mesh, route: r, phaseOffset: i / r.count });
+      }
+    }
+  }
+}
+
+const pedAgents = [];
+let pedMesh;
+
+function buildPedestrians() {
+  const pedColors = [0xe85848, 0xf2c249, 0x4b92e0, 0xe8e4dc, 0xd4629a, 0x62b886, 0x3b4454, 0xf08c42];
+
+  for (let i = 0; i < 38; i++) {
+    pedAgents.push({
+      kind: 'bridge',
+      dir: i % 2 === 0 ? 1 : -1,
+      lat: (rng() - 0.5) * 0.76,
+      offset: rng(),
+      bobFreq: 18 + (i % 4) * 2,
+      color: pedColors[i % pedColors.length],
+    });
+  }
+  for (let i = 0; i < 50; i++) {
+    pedAgents.push({
+      kind: 'orbit',
+      cx: -7.2 + (rng() - 0.5) * 4.8,
+      cz: -22.0 + (rng() - 0.5) * 8.5,
+      y: 2.34,
+      rx: 0.45 + rng() * 0.9,
+      rz: 0.55 + rng() * 1.1,
+      offset: rng(),
+      dir: i % 2 === 0 ? 1 : -1,
+      bobFreq: 16 + (i % 5) * 2,
+      color: pedColors[i % pedColors.length],
+    });
+  }
+  for (let i = 0; i < 36; i++) {
+    pedAgents.push({
+      kind: 'park',
+      pathId: i % 3,
+      dir: i % 2 === 0 ? 1 : -1,
+      offset: rng(),
+      bobFreq: 14 + (i % 4) * 2,
+      color: pedColors[i % pedColors.length],
+    });
+  }
+
+  const geo = new THREE.BoxGeometry(0.20, 0.48, 0.20);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+  pedMesh = new THREE.InstancedMesh(geo, mat, pedAgents.length);
+  pedMesh.frustumCulled = false;
+  const col = new THREE.Color();
+  for (let i = 0; i < pedAgents.length; i++) {
+    col.set(pedAgents[i].color);
+    pedMesh.setColorAt(i, col);
+  }
+  pedMesh.instanceColor.needsUpdate = true;
+  scene.add(pedMesh);
+}
+
+function buildStatenIslandFerry() {
+  const g = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x222933, roughness: 0.55 });
+  const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf06422, roughness: 0.40 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xeef2f7, roughness: 0.45 });
+  const cabinGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.48, 0.62), toneMapped: false });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.48, 5.6), hullMat);
+  hull.position.y = 0.15;
+  g.add(hull);
+  for (const sgn of [1, -1]) {
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.44, 0.75), hullMat);
+    tip.position.set(0, 0.16, sgn * 3.05);
+    g.add(tip);
+  }
+  const deck1 = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.58, 4.9), orangeMat);
+  deck1.position.y = 0.66;
+  g.add(deck1);
+  const deck2 = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.54, 4.0), orangeMat);
+  deck2.position.y = 1.18;
+  g.add(deck2);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.40, 2.4), whiteMat);
+  bridge.position.y = 1.62;
+  g.add(bridge);
+  const stack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.54, 0.60), orangeMat);
+  stack.position.y = 2.00;
+  g.add(stack);
+
+  for (const sgn of [1, -1]) {
+    const w1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.25, 4.0), cabinGlow);
+    w1.position.set(sgn * 0.88, 0.68, 0);
+    g.add(w1);
+    const w2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.23, 3.2), cabinGlow);
+    w2.position.set(sgn * 0.78, 1.20, 0);
+    g.add(w2);
+  }
+  const fLight = new THREE.PointLight(0xffaa44, 18, 13, 1.8);
+  fLight.position.set(0, 1.2, 0);
+  g.add(fLight);
+
+  scene.add(g);
+  return g;
+}
+
+function buildWaterTaxi() {
+  const g = new THREE.Group();
+  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf7c224, roughness: 0.38 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x262c36, roughness: 0.55 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xeaf0f6, roughness: 0.45 });
+  const cabinGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.05, 1.55, 0.68), toneMapped: false });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.40, 3.25), yellowMat);
+  hull.position.y = 0.16;
+  g.add(hull);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.30, 0.12, 3.28), darkMat);
+  stripe.position.y = 0.30;
+  g.add(stripe);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.48, 2.05), whiteMat);
+  cabin.position.set(0, 0.58, -0.10);
+  g.add(cabin);
+  for (const sgn of [1, -1]) {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 1.65), cabinGlow);
+    win.position.set(sgn * 0.55, 0.60, -0.10);
+    g.add(win);
+  }
+  const tLight = new THREE.PointLight(0xffc255, 14, 10, 1.8);
+  tLight.position.set(0, 0.9, 0);
+  g.add(tLight);
+
+  scene.add(g);
+  return g;
+}
+
+const ferryCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-4.0,  0, 30.5),
+  new THREE.Vector3(-17.0, 0, 35.8),
+  new THREE.Vector3(-22.2, 0, 42.5),
+  new THREE.Vector3(-8.0,  0, 44.2),
+  new THREE.Vector3(8.5,   0, 40.5),
+  new THREE.Vector3(11.0,  0, 31.0),
+], true, 'centripetal');
+
+const taxiCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(24.5, 0, 26.5),
+  new THREE.Vector3(24.2, 0, 13.0),
+  new THREE.Vector3(25.0, 0, -5.0),
+  new THREE.Vector3(29.8, 0, -10.5),
+  new THREE.Vector3(31.5, 0, 4.0),
+  new THREE.Vector3(29.5, 0, 23.0),
+], true, 'centripetal');
+
+const gulls = [];
+function buildGulls() {
+  const bodyGeo = new THREE.BoxGeometry(0.28, 0.15, 0.46);
+  const wingGeo = new THREE.BoxGeometry(0.54, 0.06, 0.22);
+  const gullMat = new THREE.MeshStandardMaterial({ color: 0xf0f5fa, roughness: 0.6 });
+  const tipMat = new THREE.MeshStandardMaterial({ color: 0x7a8594, roughness: 0.6 });
+
+  const flockCenters = [
+    { cx: -18, cy: 13.5, cz: 16, r: 5.5, dir: 1 },
+    { cx: -21, cy: 15.0, cz: 26, r: 6.2, dir: -1 },
+    { cx: 18,  cy: 14.5, cz: 22, r: 5.8, dir: 1 },
+    { cx: 34,  cy: 15.5, cz: 4,  r: 5.0, dir: -1 },
+    { cx: -19, cy: 12.0, cz: -4, r: 5.2, dir: 1 },
+  ];
+
+  for (let i = 0; i < 16; i++) {
+    const fc = flockCenters[i % flockCenters.length];
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(bodyGeo, gullMat));
+
+    const wingL = new THREE.Group();
+    const wMeshL = new THREE.Mesh(wingGeo, gullMat);
+    wMeshL.position.x = -0.27;
+    wingL.add(wMeshL);
+    const tipL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.18), tipMat);
+    tipL.position.x = -0.54;
+    wingL.add(tipL);
+    root.add(wingL);
+
+    const wingR = new THREE.Group();
+    const wMeshR = new THREE.Mesh(wingGeo, gullMat);
+    wMeshR.position.x = 0.27;
+    wingR.add(wMeshR);
+    const tipR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.18), tipMat);
+    tipR.position.x = 0.54;
+    wingR.add(tipR);
+    root.add(wingR);
+
+    scene.add(root);
+    gulls.push({
+      root, wingL, wingR,
+      cx: fc.cx + (rng() - 0.5) * 3.0,
+      cy: fc.cy + (rng() - 0.5) * 2.5,
+      cz: fc.cz + (rng() - 0.5) * 3.0,
+      r: fc.r + (rng() - 0.5) * 1.8,
+      dir: fc.dir,
+      offset: rng(),
+      flapFreq: 10 + (i % 3) * 2,
+    });
+  }
+}
+
+let steamMesh;
+const steamParticles = [];
+function buildSteamPlumes() {
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xdce8f8,
+    roughness: 1.0,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  const perVent = 5;
+  steamMesh = new THREE.InstancedMesh(geo, mat, Math.max(1, steamVents.length * perVent));
+  steamMesh.frustumCulled = false;
+  scene.add(steamMesh);
+
+  for (const v of steamVents) {
+    for (let k = 0; k < perVent; k++) {
+      steamParticles.push({
+        x: v.x, y: v.y, z: v.z,
+        offset: (v.offset + k / perVent) % 1,
+        cycles: 3,
+      });
+    }
+  }
+}
+
+function buildTorchFlame(pos) {
+  const g = new THREE.Group();
+  g.position.copy(pos);
+  g.add(new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.94, 0.56),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 1.28, 0.28), toneMapped: false })
+  ));
+  const inner = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 1.22, 0.32),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.45, 0.95), toneMapped: false })
+  );
+  inner.position.y = 0.14;
+  g.add(inner);
+  scene.add(g);
+  return g;
+}
+
+// ============================================================================
+// 13. BUILD WORLD
+// ============================================================================
+buildFloatingIsland();
+buildEmpireStateBuilding();
+buildChryslerBuilding();
+buildOneWTC();
+buildBrooklynBridge();
+buildBrooklynDumbo();
+const torchFlamePos = buildStatueOfLiberty();
+buildTimesSquare();
+buildCentralPark();
+buildManhattanUrbanFabric();
+vb.build(scene);
+
+buildHarborWater();
+const mistMesh = buildWaterfallsAndMist();
+buildTrafficAndSignals();
+buildPedestrians();
+const ferryMesh = buildStatenIslandFerry();
+const taxiMesh = buildWaterTaxi();
+buildGulls();
+buildSteamPlumes();
+const torchFlameMesh = buildTorchFlame(torchFlamePos);
+
+// ============================================================================
+// 14. DETERMINISTIC SEAMLESS 12s ANIMATION
+// ============================================================================
+const dummyObj = new THREE.Object3D();
+const tmpV1 = new THREE.Vector3();
+const tmpV2 = new THREE.Vector3();
+
+function updateCamera(u) {
+  // Raised harbor orbit:
+  // - Sweeps 40° total (±20° around hero harbor azimuth +6.5°)
+  // - Subtle push-in and pullback in quadrature so camera moves smoothly on frame 1 and across seam
+  // - Frames Liberty, tallest spires, Brooklyn Bridge, Central Park AND jagged rock underside comfortably!
+  const phi = u * Math.PI * 2;
+  const azCenter = 6.5 * (Math.PI / 180);
+  const azAmp = 20.0 * (Math.PI / 180);
+  const az = azCenter + azAmp * Math.sin(phi);
+
+  const radius = 228.0 - 10.0 * Math.cos(phi);
+  const elev = (27.2 + 1.4 * Math.cos(phi)) * (Math.PI / 180);
+
+  const targetX = 4.2 + 1.5 * Math.sin(phi);
+  const targetY = 5.8;
+  const targetZ = -3.0;
+
+  const horizR = radius * Math.cos(elev);
+  camera.position.set(
+    targetX + horizR * Math.sin(az),
+    targetY + radius * Math.sin(elev),
+    targetZ + horizR * Math.cos(az)
+  );
+  camera.lookAt(targetX, targetY, targetZ);
+  camera.updateMatrixWorld();
+  waterUniforms.uCamPos.value.copy(camera.position);
+}
+
+function updateSceneAt(tSeconds) {
+  const tWrapped = ((tSeconds % LOOP_DURATION) + LOOP_DURATION) % LOOP_DURATION;
+  const t = Math.abs(tWrapped - LOOP_DURATION) < 1e-9 ? 0.0 : tWrapped;
+  const u = t / LOOP_DURATION;
+  const phase = u * Math.PI * 2;
+
+  updateCamera(u);
+
+  skyMat.uniforms.uTime.value = u;
+  waterUniforms.uPhase.value = phase;
+  waterfallMat.uniforms.uPhase.value = phase;
+
+  updateBillboards(u);
+  timesSqLight1.intensity = 58 + 12 * Math.sin(phase * 2);
+  timesSqLight2.intensity = 50 + 10 * Math.cos(phase * 2);
+
+  const fScale = 1.0 + 0.12 * Math.sin(phase * 6) + 0.07 * Math.cos(phase * 10);
+  torchFlameMesh.scale.set(0.95 + 0.08 * Math.cos(phase * 8), fScale, 0.95 + 0.08 * Math.sin(phase * 8));
+  torchLight.intensity = 48 + 8 * Math.sin(phase * 6);
+
+  const uCycle = (t % 6.0) / 6.0;
+  for (const sig of trafficSignals) {
+    if (uCycle < 0.42) sig.mat.color.setRGB(0.28, 2.25, 0.48);
+    else if (uCycle < 0.50) sig.mat.color.setRGB(2.3, 1.65, 0.22);
+    else sig.mat.color.setRGB(2.4, 0.25, 0.20);
+  }
+
+  for (const v of vehicles) {
+    if (v.route.type === 'line') {
+      const s = sampleTable(v.table, u);
+      const sWrapped = ((s + v.phaseOffset * v.len) % v.len + v.len) % v.len;
+      const frac = sWrapped / v.len;
+      v.mesh.position.lerpVectors(v.route.p0, v.route.p1, frac);
+      tmpV1.subVectors(v.route.p1, v.route.p0);
+      v.mesh.rotation.y = Math.atan2(tmpV1.x, tmpV1.z);
+      const vis = Math.min(1, Math.min(frac, 1 - frac) / 0.035);
+      v.mesh.scale.setScalar(vis);
+    } else {
+      const frac = (((u * v.route.dir + v.phaseOffset) % 1) + 1) % 1;
+      const s = frac * BRIDGE_LEN;
+      const camber = Math.sin(frac * Math.PI) * 1.15;
+      const p = bridgeWorldPos(s, 8.4 + camber + 0.22, v.route.lat);
+      v.mesh.position.copy(p);
+      v.mesh.rotation.y = Math.atan2(BRIDGE_DIR.x * v.route.dir, BRIDGE_DIR.z * v.route.dir);
+      const vis = Math.min(1, Math.min(frac, 1 - frac) / 0.05);
+      v.mesh.scale.setScalar(vis);
+    }
+  }
+
+  for (let i = 0; i < pedAgents.length; i++) {
+    const a = pedAgents[i];
+    const bob = Math.abs(Math.sin(phase * a.bobFreq + a.offset * 31.4)) * 0.09;
+    let px = 0, py = 0, pz = 0, sc = 1.0;
+
+    if (a.kind === 'bridge') {
+      const frac = (((u * a.dir + a.offset) % 1) + 1) % 1;
+      const s = frac * BRIDGE_LEN;
+      const camber = Math.sin(frac * Math.PI) * 1.15;
+      const p = bridgeWorldPos(s, 8.4 + camber + 1.38 + bob, a.lat);
+      px = p.x; py = p.y; pz = p.z;
+      sc = Math.min(1, Math.min(frac, 1 - frac) / 0.06);
+    } else if (a.kind === 'orbit') {
+      const ang = phase * a.dir + a.offset * Math.PI * 2;
+      px = a.cx + Math.cos(ang) * a.rx;
+      pz = a.cz + Math.sin(ang) * a.rz;
+      py = a.y + 0.24 + bob;
+    } else {
+      const frac = (((u * a.dir + a.offset) % 1) + 1) % 1;
+      const pzLin = -36.2 - frac * 22.8;
+      if (a.pathId === 0) {
+        px = -4.8 + Math.sin((pzLin + 35) * 0.18) * 3.0;
+        pz = pzLin;
+      } else if (a.pathId === 1) {
+        px = 5.0 + Math.cos((pzLin + 37) * 0.16) * 2.8;
+        pz = pzLin;
+      } else {
+        const bp = Math.sin(phase + a.offset * Math.PI * 2);
+        px = -1.3 + bp * 2.2;
+        pz = -46.8 + bp * 0.45;
+        py = 2.72 + (1 - bp * bp) * 1.55 + bob;
+      }
+      if (a.pathId !== 2) {
+        py = 2.66 + bob;
+        sc = Math.min(1, Math.min(frac, 1 - frac) / 0.06);
+      }
+    }
+
+    dummyObj.position.set(px, py, pz);
+    dummyObj.rotation.set(0, 0, 0);
+    dummyObj.scale.setScalar(sc);
+    dummyObj.updateMatrix();
+    pedMesh.setMatrixAt(i, dummyObj.matrix);
+  }
+  pedMesh.instanceMatrix.needsUpdate = true;
+
+  const ferryU = (u + 0.14) % 1;
+  ferryCurve.getPointAt(ferryU, tmpV1);
+  ferryCurve.getTangentAt(ferryU, tmpV2);
+  ferryMesh.position.set(tmpV1.x, Math.sin(phase * 3.0) * 0.07, tmpV1.z);
+  ferryMesh.rotation.set(Math.sin(phase * 2.0) * 0.018, Math.atan2(tmpV2.x, tmpV2.z), Math.cos(phase * 3.0) * 0.022);
+  waterUniforms.uFerryPos.value.copy(tmpV1);
+  waterUniforms.uFerryDir.value.set(tmpV2.x, tmpV2.z).normalize();
+
+  const taxiU = (u + 0.16) % 1;
+  taxiCurve.getPointAt(taxiU, tmpV1);
+  taxiCurve.getTangentAt(taxiU, tmpV2);
+  taxiMesh.position.set(tmpV1.x, Math.cos(phase * 4.0) * 0.06, tmpV1.z);
+  taxiMesh.rotation.set(Math.cos(phase * 3.0) * 0.024, Math.atan2(tmpV2.x, tmpV2.z), Math.sin(phase * 4.0) * 0.03);
+  waterUniforms.uTaxiPos.value.copy(tmpV1);
+  waterUniforms.uTaxiDir.value.set(tmpV2.x, tmpV2.z).normalize();
+
+  for (const g of gulls) {
+    const ang = phase * g.dir + g.offset * Math.PI * 2;
+    const gx = g.cx + Math.cos(ang) * g.r;
+    const gz = g.cz + Math.sin(ang) * g.r;
+    const gy = g.cy + Math.sin(phase * 2 + g.offset * 12) * 0.85;
+    g.root.position.set(gx, gy, gz);
+    g.root.rotation.set(0, Math.atan2(-Math.sin(ang) * g.dir, Math.cos(ang) * g.dir), -0.22 * g.dir);
+    const flap = Math.sin(phase * g.flapFreq + g.offset * 25.0) * 0.58;
+    g.wingL.rotation.z = -flap;
+    g.wingR.rotation.z = flap;
+  }
+
+  for (let i = 0; i < steamParticles.length; i++) {
+    const sp = steamParticles[i];
+    const p = (u * sp.cycles + sp.offset) % 1;
+    const sc = (0.35 + p * 0.85) * Math.sin(p * Math.PI);
+    dummyObj.position.set(sp.x + p * 1.45, sp.y + p * 3.2, sp.z + p * 0.45);
+    dummyObj.rotation.set(p * 1.5, p * 2.0, 0);
+    dummyObj.scale.setScalar(sc);
+    dummyObj.updateMatrix();
+    steamMesh.setMatrixAt(i, dummyObj.matrix);
+  }
+  steamMesh.instanceMatrix.needsUpdate = true;
+
+  for (let i = 0; i < mistPuffs.length; i++) {
+    const m = mistPuffs[i];
+    const p = (u * m.speed + m.offset) % 1;
+    const sc = m.size * (0.55 + 0.65 * p) * (0.35 + 0.65 * Math.sin(p * Math.PI));
+    dummyObj.position.set(
+      m.baseX + m.outX * p * 3.5,
+      m.baseY - p * 4.0 + Math.sin(phase * 2 + m.offset * 12) * 0.55,
+      m.baseZ + m.outZ * p * 3.5
+    );
+    dummyObj.rotation.set(0, m.offset * 6.28, 0);
+    dummyObj.scale.set(sc, sc * 0.58, sc);
+    dummyObj.updateMatrix();
+    mistMesh.setMatrixAt(i, dummyObj.matrix);
+  }
+  mistMesh.instanceMatrix.needsUpdate = true;
+}
+
+function renderFrame(tSeconds) {
+  updateSceneAt(tSeconds);
+  composer.render();
+}
+
+function onResize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const pr = RENDER_MODE ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(pr);
+  renderer.setSize(w, h);
+  composer.setPixelRatio(pr);
+  composer.setSize(w, h);
+  gtaoPass.setSize(w * pr, h * pr);
+  bloomPass.setSize(w, h);
+}
+window.addEventListener('resize', onResize);
+
+if (RENDER_MODE) {
+  window.renderAt = function (t) {
+    renderFrame(Number(t) || 0);
+  };
+  window.__NYC_READY__ = true;
+  renderFrame(0);
+} else {
+  const startMs = performance.now();
+  function animate(nowMs) {
+    requestAnimationFrame(animate);
+    renderFrame(((nowMs - startMs) * 0.001) % LOOP_DURATION);
+  }
+  requestAnimationFrame(animate);
+}
+</script>
+</body>
+</html>
