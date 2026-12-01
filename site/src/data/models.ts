@@ -17,7 +17,7 @@ const CURATED_MODELS: Record<string, Partial<ModelProfile>> = {
     tier: 'Estándar · Base',
     accentDot: '#e5a93c',
     summary:
-      'Entorno base sin plugins de ZCode. Equilibrio notable entre velocidad de ejecución (~35 min en Nueva York 3D) y versatilidad. Destaca por resolver la animación del pelícano con cinemática inversa de dos segmentos en Python además de una segunda ilustración detallada.',
+      'Entorno base sin plugins de ZCode. Equilibrio notable entre velocidad de ejecución (~35 min en Nueva York 3D) y versatilidad. Destaca por resolver la animación del pelícano con cinemática inversa de dos segmentos en Python.',
     strengths: [
       'Velocidad de iteración alta con 4 pasadas visuales en ~35 minutos',
       'Resolución algorítmica creativa (script Python con cinemática inversa para el pedaleo)',

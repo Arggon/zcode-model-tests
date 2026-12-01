@@ -295,9 +295,9 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
         modelId: 'glm-5-3',
         label: 'GLM-5.3',
         mode: 'base',
-        subtitle: 'Dos ilustraciones distintas + script Python con cinemática inversa (IK) + MP4/GIF',
+        subtitle: 'Ilustración animada por IK en Python + SVG estático + MP4/GIF',
         repoPath: 'ZAI/GLM-5.3',
-        deliverableSize: '5.9–60.1 KB SVG · 2 MP4 + GIF',
+        deliverableSize: '5.9–19.4 KB SVG · MP4 + GIF',
         architecture: 'SVG + generador Python (IK 2 segmentos)',
         svgVariants: [
           {
@@ -310,28 +310,12 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
             note: 'Generado con make_pelican_animation.py usando cinemática inversa de 2 segmentos para las piernas.',
           },
           {
-            id: 'riding-svg',
-            label: 'SVG detallado (v2)',
-            kind: 'animated-svg',
-            src: 'artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.svg',
-            sourceCodePath: 'artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.svg',
-            sizeLabel: '60.1 KB',
-            note: 'Segunda ilustración mucho más detallada (60.1 KB).',
-          },
-          {
             id: 'static-base',
             label: 'SVG estático base',
             kind: 'static-svg',
             src: 'artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.svg',
             sourceCodePath: 'artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.svg',
             sizeLabel: '5.9 KB',
-          },
-          {
-            id: 'riding-mp4',
-            label: 'Video detallado (MP4)',
-            kind: 'video',
-            src: 'artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.mp4',
-            sizeLabel: '2.8 MB',
           },
           {
             id: 'ik-mp4',
@@ -343,16 +327,16 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
         ],
         highlights: [
           'Incluye make_pelican_animation.py (23.2 KB) con cinemática inversa de 2 segmentos para acoplar patas y pedales',
-          'Entregó dos propuestas visuales: una versión limpia animada por IK y una escena compleja de 60.1 KB',
+          'SVG animado autocontenido (19.4 KB) generado desde el script, con una versión estática de 5.9 KB',
           'Exportó renders en MP4, GIF y PNG además de los SVG fuente',
         ],
         metrics: {
           mode: 'Base (sin plugins)',
           staticSize: '5.9 KB',
-          animatedSize: '19.4 KB / 60.1 KB',
-          videoExport: 'Sí (2 MP4 + GIF)',
+          animatedSize: '19.4 KB',
+          videoExport: 'Sí (MP4 + GIF)',
           technique: 'Python IK 2-seg + SMIL',
-          variants: '7 archivos',
+          variants: '5 archivos',
         },
       },
       {
