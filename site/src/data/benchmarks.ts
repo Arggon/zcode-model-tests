@@ -81,7 +81,15 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
         modelId: 'glm-5-4',
         text: 'I want to be able to navigate with my keyboard over the city, zoom in and zoom out, also a panel with buttons that leads me to points of interest at the pagoda.',
         outcome:
-          'Añadió src/96_nav.js (cámara orbital WASD/flechas, Q/E, R/F, T/G, +/-, Shift, ratón y táctil) + panel con 10 puntos de interés, teclas 1–0, brújula, setViewOffset y corrección del determinismo entre sesiones en GTAOPass. Puedes probarlo directamente desde «Abrir 3D en vivo».',
+          'Añadió src/96_nav.js (cámara orbital WASD/flechas, Q/E, R/F, T/G, +/-, Shift, ratón y táctil) + panel con 10 puntos de interés, teclas 1–0, brújula, setViewOffset y corrección del determinismo entre sesiones en GTAOPass.',
+      },
+      {
+        id: 'ny-zcode-v2',
+        label: 'PROMPT V2 · ZCODE PLUGINS (UNA SOLA PASADA)',
+        modelId: 'glm-5-4-zcode',
+        text: 'Prompt unificado aplicado a GLM-5.4-ZCODE, GLM-5.3-ZCODE y GLM-5.3-Flash-ZCODE: incluye desde el primer turno el diorama voxel completo, la navegación interactiva por teclado/ratón/táctil, el panel de 10 POIs con skill design, determinismo cross-session y auto-ingesta vía benchmark.json + PROMPT.md.',
+        outcome:
+          'Los 3 modelos -ZCODE completaron el diorama interactivo completo en 37–44 min con supersampling 2160² → 1080², 0 errores de consola y determinismo SHA-256 cross-session (frente a ~3 h 15 min en GLM-5.4 base en dos iteraciones).',
       },
     ],
     metricColumns: [
@@ -512,6 +520,26 @@ function buildBenchmarks(): Benchmark[] {
             : ['Prueba descubierta e integrada automáticamente desde el repositorio.'],
       });
     }
+  }
+
+  const SUB_ORDER = [
+    'glm-5-4-zcode',
+    'glm-5-3-zcode',
+    'glm-5-3-flash-zcode',
+    'glm-5-4',
+    'glm-5-3',
+    'glm-5-3-flash',
+  ];
+
+  for (const bench of resultMap.values()) {
+    bench.submissions.sort((a, b) => {
+      const ia = SUB_ORDER.indexOf(a.modelId);
+      const ib = SUB_ORDER.indexOf(b.modelId);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.label.localeCompare(b.label);
+    });
   }
 
   return Array.from(resultMap.values());

@@ -163,16 +163,30 @@ export const BenchmarkDetail: React.FC<BenchmarkDetailProps> = ({
               )}
 
               {activeTab === 'live3d' && (
-                <div className="benchmark-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+                <div className="benchmark-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
                   {benchmark.submissions.map((sub) => (
                     <div key={sub.modelId} className="info-panel">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <strong>{sub.label}</strong>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <strong>{sub.label}</strong>
+                          <span className={`pill ${sub.mode === 'zcode-plugins' ? 'pill-accent' : ''}`}>
+                            {sub.mode === 'zcode-plugins' ? 'ZCode Plugins' : 'Base'}
+                          </span>
+                        </div>
                         <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--muted)' }}>
                           {sub.metrics.htmlSize}
                         </span>
                       </div>
                       <p style={{ fontSize: '0.84rem' }}>{sub.subtitle}</p>
+                      {sub.pluginsUsed && sub.pluginsUsed.length > 0 && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {sub.pluginsUsed.map((p) => (
+                            <span key={p} className="pill">
+                              plugin: {p}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 8 }}>
                         {sub.liveHtmlSrc && (
                           <button

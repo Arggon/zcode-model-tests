@@ -14,6 +14,16 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   onOpenModels,
 }) => {
   const featured = BENCHMARKS[0];
+  const hasZcode = featured.submissions.some((s) => s.mode === 'zcode-plugins');
+  const hasBase = featured.submissions.some((s) => s.mode === 'base');
+  const [stageMode, setStageMode] = useState<'zcode-plugins' | 'base'>(
+    hasZcode ? 'zcode-plugins' : 'base'
+  );
+  const stageSubs = featured.submissions
+    .filter((s) => s.mode === stageMode)
+    .slice(0, 3);
+  const visibleSubs = stageSubs.length > 0 ? stageSubs : featured.submissions.slice(0, 3);
+
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
   const [playing, setPlaying] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -29,15 +39,17 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   }, []);
 
   useEffect(() => {
+    setCurrentTime(0);
     videoRefs.current.forEach((v) => {
       if (!v) return;
+      v.currentTime = 0;
       if (playing) {
         v.play().catch(() => {});
       } else {
         v.pause();
       }
     });
-  }, [playing]);
+  }, [playing, stageMode]);
 
   const togglePlayback = () => {
     const next = !playing;
@@ -117,7 +129,25 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               </span>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {hasZcode && hasBase && (
+                <div className="segmented" role="group" aria-label="Alternar entorno del escaparate">
+                  <button
+                    type="button"
+                    className={`seg-btn ${stageMode === 'zcode-plugins' ? 'is-active' : ''}`}
+                    onClick={() => setStageMode('zcode-plugins')}
+                  >
+                    ZCode Plugins
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${stageMode === 'base' ? 'is-active' : ''}`}
+                    onClick={() => setStageMode('base')}
+                  >
+                    Base
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
@@ -132,14 +162,14 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                 className="btn btn-secondary btn-sm"
                 onClick={() => onOpenBenchmark(featured.id)}
               >
-                Inspeccionar prueba
+                Inspeccionar los {featured.submissions.length}
                 <IconArrowRight size={13} />
               </button>
             </div>
           </div>
 
           <div className="stage-trio">
-            {featured.submissions.slice(0, 3).map((sub, idx) => {
+            {visibleSubs.map((sub, idx) => {
               const model = MODELS_BY_ID[sub.modelId];
               return (
                 <div key={sub.modelId} className="stage-tile">

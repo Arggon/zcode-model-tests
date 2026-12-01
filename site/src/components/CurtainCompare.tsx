@@ -19,8 +19,15 @@ export const CurtainCompare: React.FC<CurtainCompareProps> = ({
   customPair,
 }) => {
   const stillSubs = submissions.filter((s) => s.stills && s.stills.length > 0);
-  const [leftId, setLeftId] = useState(stillSubs[0]?.modelId ?? '');
-  const [rightId, setRightId] = useState(stillSubs[1]?.modelId ?? stillSubs[0]?.modelId ?? '');
+  const defaultLeft =
+    stillSubs.find((s) => s.modelId === 'glm-5-4-zcode')?.modelId ?? stillSubs[0]?.modelId ?? '';
+  const defaultRight =
+    stillSubs.find((s) => s.modelId === 'glm-5-4')?.modelId ??
+    stillSubs[1]?.modelId ??
+    stillSubs[0]?.modelId ??
+    '';
+  const [leftId, setLeftId] = useState(defaultLeft);
+  const [rightId, setRightId] = useState(defaultRight);
   const [frameIdx, setFrameIdx] = useState(0);
   const [percent, setPercent] = useState(50);
   const stageRef = useRef<HTMLDivElement>(null);

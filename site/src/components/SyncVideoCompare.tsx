@@ -17,8 +17,12 @@ export const SyncVideoCompare: React.FC<SyncVideoCompareProps> = ({
   onLaunchLive,
 }) => {
   const videoSubs = submissions.filter((s) => Boolean(s.videoSrc));
+  const zcodeSubs = videoSubs.filter((s) => s.mode === 'zcode-plugins');
+  const baseSubs = videoSubs.filter((s) => s.mode === 'base');
+  const hasBothModes = zcodeSubs.length > 0 && baseSubs.length > 0;
+
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    videoSubs.map((s) => s.modelId)
+    hasBothModes ? zcodeSubs.map((s) => s.modelId) : videoSubs.map((s) => s.modelId)
   );
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -27,6 +31,9 @@ export const SyncVideoCompare: React.FC<SyncVideoCompareProps> = ({
   const refs = useRef<Record<string, HTMLVideoElement | null>>({});
 
   const visibleSubs = videoSubs.filter((s) => selectedIds.includes(s.modelId));
+
+  const isPresetActive = (ids: string[]) =>
+    ids.length === selectedIds.length && ids.every((id) => selectedIds.includes(id));
 
   useEffect(() => {
     visibleSubs.forEach((s) => {
@@ -119,6 +126,32 @@ export const SyncVideoCompare: React.FC<SyncVideoCompareProps> = ({
             </button>
           ))}
         </div>
+
+        {hasBothModes && (
+          <div className="segmented" role="group" aria-label="Preset rápido de entorno">
+            <button
+              type="button"
+              className={`seg-btn ${isPresetActive(zcodeSubs.map((s) => s.modelId)) ? 'is-active' : ''}`}
+              onClick={() => setSelectedIds(zcodeSubs.map((s) => s.modelId))}
+            >
+              ZCode Plugins ({zcodeSubs.length})
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${isPresetActive(baseSubs.map((s) => s.modelId)) ? 'is-active' : ''}`}
+              onClick={() => setSelectedIds(baseSubs.map((s) => s.modelId))}
+            >
+              Base ({baseSubs.length})
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${isPresetActive(videoSubs.map((s) => s.modelId)) ? 'is-active' : ''}`}
+              onClick={() => setSelectedIds(videoSubs.map((s) => s.modelId))}
+            >
+              Todos ({videoSubs.length})
+            </button>
+          </div>
+        )}
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {videoSubs.map((sub) => {

@@ -1,7 +1,8 @@
 **/node_modules/
+**/.cache/
+**/preview/
 site/dist/
 site/public/artifacts/
-ZAI/GLM-5.4/newyork5.4/.cache/
 **/.zcode/
 *.tsbuildinfo
 .DS_Store
