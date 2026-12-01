@@ -1,0 +1,372 @@
+{
+  "generatedAt": "2026-12-01T17:58:39.919Z",
+  "artifactCount": 32,
+  "models": [
+    {
+      "id": "glm-5-3",
+      "name": "GLM-5.3",
+      "provider": "ZAI",
+      "family": "GLM-5.3",
+      "tier": "Base",
+      "mode": "base",
+      "repoFolder": "ZAI/GLM-5.3"
+    },
+    {
+      "id": "glm-5-3-flash",
+      "name": "GLM-5.3-Flash",
+      "provider": "ZAI",
+      "family": "GLM-5.3",
+      "tier": "Base",
+      "mode": "base",
+      "repoFolder": "ZAI/GLM-5.3-Flash"
+    },
+    {
+      "id": "glm-5-3-flash-zcode",
+      "name": "GLM-5.3-Flash-ZCODE",
+      "provider": "ZAI",
+      "family": "GLM-5.3",
+      "tier": "ZCode Plugins",
+      "mode": "zcode-plugins",
+      "baseModelId": "glm-5-3-flash",
+      "repoFolder": "ZAI/GLM-5.3-Flash-ZCODE"
+    },
+    {
+      "id": "glm-5-3-zcode",
+      "name": "GLM-5.3-ZCODE",
+      "provider": "ZAI",
+      "family": "GLM-5.3",
+      "tier": "ZCode Plugins",
+      "mode": "zcode-plugins",
+      "baseModelId": "glm-5-3",
+      "repoFolder": "ZAI/GLM-5.3-ZCODE"
+    },
+    {
+      "id": "glm-5-4",
+      "name": "GLM-5.4",
+      "provider": "ZAI",
+      "family": "GLM-5.4",
+      "tier": "Base",
+      "mode": "base",
+      "repoFolder": "ZAI/GLM-5.4"
+    },
+    {
+      "id": "glm-5-4-zcode",
+      "name": "GLM-5.4-ZCODE",
+      "provider": "ZAI",
+      "family": "GLM-5.4",
+      "tier": "ZCode Plugins",
+      "mode": "zcode-plugins",
+      "baseModelId": "glm-5-4",
+      "repoFolder": "ZAI/GLM-5.4-ZCODE"
+    }
+  ],
+  "benchmarks": [
+    {
+      "meta": {
+        "id": "pelican-bicycle",
+        "title": "Pelícano en bicicleta — SVG y animación",
+        "shortTitle": "Pelícano en bicicleta",
+        "category": "svg-animation",
+        "categoryLabel": "SVG / Animación",
+        "viewerKind": "svg-compare",
+        "dateLabel": "Nov–Dic 2026",
+        "harness": "ZCode · SVG / SMIL / Python / FFmpeg",
+        "summary": "Benchmark visual de pelícano montando en bicicleta.",
+        "evaluationFocus": [],
+        "promptStatus": "verified",
+        "promptText": "create an animated svg of a pelican riding a bicycle",
+        "promptNote": "Prompt literal verificado en sesiones de ZCode.",
+        "followUpPrompts": [],
+        "takeaways": [],
+        "metricColumns": null
+      },
+      "submissions": [
+        {
+          "modelId": "glm-5-3",
+          "label": "GLM-5.3",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "5 variantes vectoriales/video descubiertas automáticamente",
+          "repoPath": "ZAI/GLM-5.3",
+          "deliverableSize": "5 entregables",
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-animated-svg",
+              "label": "Pelican Bicycle Animated",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.svg",
+              "sizeLabel": "18.9 KB"
+            },
+            {
+              "id": "pelican-riding-bicycle-svg",
+              "label": "Pelican Riding Bicycle",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.svg",
+              "sizeLabel": "58.7 KB"
+            },
+            {
+              "id": "pelican-bicycle-svg",
+              "label": "Pelican Bicycle",
+              "kind": "static-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.svg",
+              "sizeLabel": "5.8 KB"
+            },
+            {
+              "id": "pelican-bicycle-animated-mp4",
+              "label": "Pelican Bicycle Animated (MP4)",
+              "kind": "video",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.mp4",
+              "sizeLabel": "530.0 KB"
+            },
+            {
+              "id": "pelican-riding-bicycle-mp4",
+              "label": "Pelican Riding Bicycle (MP4)",
+              "kind": "video",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.mp4",
+              "sizeLabel": "2.70 MB"
+            }
+          ],
+          "highlights": [
+            "Detectado automáticamente en ZAI/GLM-5.3"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)",
+            "staticSize": "5.8 KB",
+            "animatedSize": "18.9 KB / 58.7 KB",
+            "videoExport": "Sí (2 MP4)",
+            "technique": "SVG + animación",
+            "variants": "8 archivos"
+          }
+        },
+        {
+          "modelId": "glm-5-3-flash",
+          "label": "GLM-5.3-Flash",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "2 variantes vectoriales/video descubiertas automáticamente",
+          "repoPath": "ZAI/GLM-5.3-Flash",
+          "deliverableSize": "2 entregables",
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-svg",
+              "label": "Pelican Bicycle",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.svg",
+              "sizeLabel": "15.4 KB"
+            },
+            {
+              "id": "pelican-bicycle-mp4",
+              "label": "Pelican Bicycle (MP4)",
+              "kind": "video",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.mp4",
+              "sizeLabel": "863.3 KB"
+            }
+          ],
+          "highlights": [
+            "Detectado automáticamente en ZAI/GLM-5.3-Flash"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)",
+            "staticSize": "—",
+            "animatedSize": "15.4 KB",
+            "videoExport": "Sí (1 MP4)",
+            "technique": "SVG + animación",
+            "variants": "2 archivos"
+          }
+        },
+        {
+          "modelId": "glm-5-4",
+          "label": "GLM-5.4",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "2 variantes vectoriales/video descubiertas automáticamente",
+          "repoPath": "ZAI/GLM-5.4",
+          "deliverableSize": "2 entregables",
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-v2-animated-svg",
+              "label": "Pelican Bicycle V2 Animated",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2-animated.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2-animated.svg",
+              "sizeLabel": "25.5 KB"
+            },
+            {
+              "id": "pelican-bicycle-v2-svg",
+              "label": "Pelican Bicycle V2",
+              "kind": "static-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2.svg",
+              "sizeLabel": "9.3 KB"
+            }
+          ],
+          "highlights": [
+            "Detectado automáticamente en ZAI/GLM-5.4"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)",
+            "staticSize": "9.3 KB",
+            "animatedSize": "25.5 KB",
+            "videoExport": "No (SVG puro)",
+            "technique": "SVG + animación",
+            "variants": "2 archivos"
+          }
+        }
+      ]
+    },
+    {
+      "meta": {
+        "id": "newyork-voxel",
+        "title": "Newyork Voxel",
+        "shortTitle": "Newyork Voxel",
+        "category": "3d-webgl",
+        "viewerKind": "voxel-3d",
+        "dateLabel": "2026-12",
+        "harness": "ZCode · Modo base",
+        "summary": "Prueba auto-descubierta desde ZAI/GLM-5.3/newyork5.3 con artefactos generados por GLM-5.3.",
+        "evaluationFocus": [],
+        "promptStatus": "pending",
+        "promptText": "Pendiente de prompt exacto. Añade PROMPT.md o el campo \"prompt\" en ZAI/GLM-5.3/newyork5.3/benchmark.json para mostrarlo aquí automáticamente.",
+        "promptNote": "Entrega descubierta automáticamente al escanear el repositorio.",
+        "followUpPrompts": [],
+        "takeaways": [],
+        "metricColumns": null
+      },
+      "submissions": [
+        {
+          "modelId": "glm-5-3",
+          "label": "GLM-5.3",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "100.6 KB HTML · 9.65 MB MP4",
+          "repoPath": "ZAI/GLM-5.3/newyork5.3",
+          "deliverableSize": "100.6 KB HTML · 9.65 MB MP4",
+          "videoSrc": "artifacts/newyork-voxel/glm-5-3/new-york.mp4",
+          "extraVideos": [],
+          "liveHtmlSrc": "artifacts/newyork-voxel/glm-5-3/new-york.html",
+          "stills": [
+            {
+              "timeSec": 0,
+              "label": "0.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-3/still_00s.png"
+            },
+            {
+              "timeSec": 3,
+              "label": "3.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-3/still_03s.png"
+            },
+            {
+              "timeSec": 6,
+              "label": "6.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-3/still_06s.png"
+            },
+            {
+              "timeSec": 9,
+              "label": "9.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-3/still_09s.png"
+            }
+          ],
+          "notesArtifactPath": "artifacts/newyork-voxel/glm-5-3/NOTES.md",
+          "highlights": [
+            "Entrega detectada automáticamente en ZAI/GLM-5.3/newyork5.3"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)",
+            "htmlSize": "100.6 KB",
+            "mp4Size": "9.65 MB"
+          }
+        },
+        {
+          "modelId": "glm-5-3-flash",
+          "label": "GLM-5.3-Flash",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "104.8 KB HTML · 8.91 MB MP4",
+          "repoPath": "ZAI/GLM-5.3-Flash/newyork5.3flash",
+          "deliverableSize": "104.8 KB HTML · 8.91 MB MP4",
+          "videoSrc": "artifacts/newyork-voxel/glm-5-3-flash/new-york.mp4",
+          "extraVideos": [],
+          "liveHtmlSrc": "artifacts/newyork-voxel/glm-5-3-flash/new-york.html",
+          "stills": [
+            {
+              "timeSec": 0,
+              "label": "0.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-3-flash/still_00s.png"
+            },
+            {
+              "timeSec": 3,
+              "label": "3.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-3-flash/still_03s.png"
+            },
+            {
+              "timeSec": 6,
+              "label": "6.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-3-flash/still_06s.png"
+            },
+            {
+              "timeSec": 9,
+              "label": "9.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-3-flash/still_09s.png"
+            }
+          ],
+          "notesArtifactPath": "artifacts/newyork-voxel/glm-5-3-flash/NOTES.md",
+          "highlights": [
+            "Entrega detectada automáticamente en ZAI/GLM-5.3-Flash/newyork5.3flash"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)",
+            "htmlSize": "104.8 KB",
+            "mp4Size": "8.91 MB"
+          }
+        },
+        {
+          "modelId": "glm-5-4",
+          "label": "GLM-5.4",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "226.0 KB HTML · 11.28 MB MP4",
+          "repoPath": "ZAI/GLM-5.4/newyork5.4",
+          "deliverableSize": "226.0 KB HTML · 11.28 MB MP4",
+          "videoSrc": "artifacts/newyork-voxel/glm-5-4/new-york.mp4",
+          "extraVideos": [],
+          "liveHtmlSrc": "artifacts/newyork-voxel/glm-5-4/new-york.html",
+          "stills": [
+            {
+              "timeSec": 0,
+              "label": "0.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-4/still_00s.png"
+            },
+            {
+              "timeSec": 3,
+              "label": "3.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-4/still_03s.png"
+            },
+            {
+              "timeSec": 6,
+              "label": "6.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-4/still_06s.png"
+            },
+            {
+              "timeSec": 9,
+              "label": "9.0 s",
+              "src": "artifacts/newyork-voxel/glm-5-4/still_09s.png"
+            }
+          ],
+          "notesArtifactPath": "artifacts/newyork-voxel/glm-5-4/NOTES.md",
+          "highlights": [
+            "Entrega detectada automáticamente en ZAI/GLM-5.4/newyork5.4"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)",
+            "htmlSize": "226.0 KB",
+            "mp4Size": "11.28 MB"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { BENCHMARKS } from '../data/benchmarks';
 import { MODELS_BY_ID } from '../data/models';
 import type { Benchmark } from '../data/types';
 import { assetUrl, repoBlobUrl } from '../utils/paths';
+import { AutoMediaShowcase } from './AutoMediaShowcase';
 import { CurtainCompare } from './CurtainCompare';
 import { EngineeringShowcase } from './EngineeringShowcase';
 import {
@@ -256,6 +257,15 @@ export const BenchmarkDetail: React.FC<BenchmarkDetailProps> = ({
 
           {benchmark.viewerKind === 'engineering' && benchmark.submissions[0] && (
             <EngineeringShowcase submission={benchmark.submissions[0]} />
+          )}
+
+          {benchmark.viewerKind === 'multimedia' && (
+            <AutoMediaShowcase
+              submissions={benchmark.submissions}
+              onLaunchLive={(title, htmlSrc, repoPath) =>
+                setSandboxModal({ title, htmlSrc, repoPath })
+              }
+            />
           )}
 
           <div style={{ marginTop: 32 }}>

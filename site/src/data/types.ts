@@ -1,14 +1,19 @@
+export type ExecutionMode = 'base' | 'zcode-plugins';
+
 export type BenchmarkCategory =
   | '3d-webgl'
   | 'svg-animation'
   | 'generative-art'
-  | 'fullstack-engineering';
+  | 'fullstack-engineering'
+  | 'zcode-plugins'
+  | 'multimedia';
 
 export type BenchmarkViewerKind =
   | 'voxel-3d'
   | 'svg-compare'
   | 'live-sandbox'
-  | 'engineering';
+  | 'engineering'
+  | 'multimedia';
 
 export interface ModelProfile {
   id: string;
@@ -16,17 +21,13 @@ export interface ModelProfile {
   provider: string;
   family: string;
   tier: string;
+  mode: ExecutionMode;
+  baseModelId?: string;
   accentDot: string;
   summary: string;
   strengths: string[];
   repoFolder: string;
   unlabeled?: boolean;
-}
-
-export interface MetricEntry {
-  label: string;
-  value: string;
-  note?: string;
 }
 
 export interface StillFrame {
@@ -53,18 +54,37 @@ export interface CodeFilePreview {
   description: string;
 }
 
+export interface AudioArtifact {
+  label: string;
+  name: string;
+  sizeLabel: string;
+  src: string;
+}
+
+export interface ExtraArtifact {
+  label: string;
+  ext: string;
+  sizeLabel: string;
+  src: string;
+}
+
 export interface Submission {
   modelId: string;
   label: string;
+  mode: ExecutionMode;
+  pluginsUsed?: string[];
   subtitle: string;
   repoPath: string;
   buildTime?: string;
   deliverableSize?: string;
   architecture?: string;
   videoSrc?: string;
+  extraVideos?: { name: string; sizeLabel: string; src: string }[];
   liveHtmlSrc?: string;
   stills?: StillFrame[];
   svgVariants?: SvgVariant[];
+  audioFiles?: AudioArtifact[];
+  extraArtifacts?: ExtraArtifact[];
   notesArtifactPath?: string;
   screenshots?: {
     id: string;

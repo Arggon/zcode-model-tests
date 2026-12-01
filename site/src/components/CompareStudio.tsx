@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { BENCHMARKS } from '../data/benchmarks';
+import { AutoMediaShowcase } from './AutoMediaShowcase';
 import { CurtainCompare } from './CurtainCompare';
 import { IconArrowRight, IconPlay, IconSplit } from './Icons';
 import { LiveSandboxModal } from './LiveSandboxModal';
@@ -100,6 +101,15 @@ export const CompareStudio: React.FC<CompareStudioProps> = ({ onOpenBenchmark })
 
         {active.viewerKind === 'svg-compare' && (
           <SvgInspector submissions={active.submissions} />
+        )}
+
+        {active.viewerKind === 'multimedia' && (
+          <AutoMediaShowcase
+            submissions={active.submissions}
+            onLaunchLive={(title, htmlSrc, repoPath) =>
+              setSandboxModal({ title, htmlSrc, repoPath })
+            }
+          />
         )}
 
         <div style={{ marginTop: 28 }}>

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { BENCHMARKS } from '../data/benchmarks';
 import { MODELS, MODELS_BY_ID } from '../data/models';
-import type { Benchmark, BenchmarkCategory } from '../data/types';
+import type { Benchmark, BenchmarkCategory, ExecutionMode } from '../data/types';
 import { assetUrl } from '../utils/paths';
 import { IconArrowRight } from './Icons';
 
@@ -14,6 +14,8 @@ const ALL_CATEGORIES: { id: 'all' | BenchmarkCategory; label: string }[] = [
   { id: 'all', label: 'Todas' },
   { id: '3d-webgl', label: '3D / WebGL' },
   { id: 'svg-animation', label: 'SVG / Animación' },
+  { id: 'zcode-plugins', label: 'ZCode Plugins' },
+  { id: 'multimedia', label: 'Multimedia / Lab' },
   { id: 'generative-art', label: 'Arte generativo' },
   { id: 'fullstack-engineering', label: 'Ingeniería Full-Stack' },
 ];
@@ -26,7 +28,7 @@ const CardPreview: React.FC<{ benchmark: Benchmark }> = ({ benchmark }) => {
   if (benchmark.viewerKind === 'voxel-3d') {
     return (
       <div className="card-preview-trio">
-        {benchmark.submissions.map((sub) => {
+        {benchmark.submissions.slice(0, 3).map((sub) => {
           const still = sub.stills?.[1] ?? sub.stills?.[0];
           return still ? (
             <img
@@ -44,7 +46,7 @@ const CardPreview: React.FC<{ benchmark: Benchmark }> = ({ benchmark }) => {
   if (benchmark.viewerKind === 'svg-compare') {
     return (
       <div className="card-preview-svg-trio">
-        {benchmark.submissions.map((sub) => {
+        {benchmark.submissions.slice(0, 3).map((sub) => {
           const firstSvg = sub.svgVariants?.find(
             (v) => v.kind === 'animated-svg' || v.kind === 'static-svg'
           );
@@ -64,22 +66,34 @@ const CardPreview: React.FC<{ benchmark: Benchmark }> = ({ benchmark }) => {
     );
   }
 
-  if (benchmark.viewerKind === 'engineering') {
-    const shot = benchmark.submissions[0]?.screenshots?.[0];
-    return shot ? (
+  const firstShot = benchmark.submissions.find((s) => s.screenshots?.[0])?.screenshots?.[0];
+  if (firstShot) {
+    return (
       <img
         className="card-preview-single"
-        src={assetUrl(shot.src)}
-        alt={`Interfaz real de ${benchmark.shortTitle}`}
+        src={assetUrl(firstShot.src)}
+        alt={`Captura de ${benchmark.shortTitle}`}
         loading="lazy"
       />
-    ) : null;
+    );
+  }
+
+  const firstStill = benchmark.submissions.find((s) => s.stills?.[0])?.stills?.[0];
+  if (firstStill) {
+    return (
+      <img
+        className="card-preview-single"
+        src={assetUrl(firstStill.src)}
+        alt={`Fotograma de ${benchmark.shortTitle}`}
+        loading="lazy"
+      />
+    );
   }
 
   return (
     <div className="card-preview-aurora">
       <span className="mono" style={{ fontSize: '0.72rem', letterSpacing: '0.08em', opacity: 0.78 }}>
-        SANDBOX INTERACTIVO
+        {benchmark.categoryLabel.toUpperCase()}
       </span>
       <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.2rem', fontWeight: 600 }}>
         {benchmark.shortTitle}
@@ -93,17 +107,21 @@ export const BenchmarkGrid: React.FC<BenchmarkGridProps> = ({
   initialModelFilter = null,
 }) => {
   const [category, setCategory] = useState<'all' | BenchmarkCategory>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | ExecutionMode>('all');
   const [modelFilter, setModelFilter] = useState<string>(initialModelFilter || 'all');
 
   const filtered = useMemo(() => {
     return BENCHMARKS.filter((b) => {
       if (category !== 'all' && b.category !== category) return false;
+      if (modeFilter !== 'all' && !b.submissions.some((s) => s.mode === modeFilter)) {
+        return false;
+      }
       if (modelFilter !== 'all' && !b.submissions.some((s) => s.modelId === modelFilter)) {
         return false;
       }
       return true;
     });
-  }, [category, modelFilter]);
+  }, [category, modeFilter, modelFilter]);
 
   return (
     <section className="section-block" id="pruebas">
@@ -129,6 +147,30 @@ export const BenchmarkGrid: React.FC<BenchmarkGridProps> = ({
                   {c.label}
                 </button>
               ))}
+            </div>
+
+            <div className="segmented" role="group" aria-label="Filtrar por entorno ZCode">
+              <button
+                type="button"
+                className={`seg-btn ${modeFilter === 'all' ? 'is-active' : ''}`}
+                onClick={() => setModeFilter('all')}
+              >
+                Todos
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${modeFilter === 'base' ? 'is-active' : ''}`}
+                onClick={() => setModeFilter('base')}
+              >
+                Base
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${modeFilter === 'zcode-plugins' ? 'is-active' : ''}`}
+                onClick={() => setModeFilter('zcode-plugins')}
+              >
+                ZCode Plugins
+              </button>
             </div>
 
             <select
@@ -165,7 +207,10 @@ export const BenchmarkGrid: React.FC<BenchmarkGridProps> = ({
                     <span className="pill pill-accent">{b.code}</span>
                     <span className="pill">{b.categoryLabel}</span>
                     {b.submissions.length > 1 && (
-                      <span className="pill">{b.submissions.length} modelos</span>
+                      <span className="pill">{b.submissions.length} entregas</span>
+                    )}
+                    {b.submissions.some((s) => s.mode === 'zcode-plugins') && (
+                      <span className="pill pill-success">ZCode Plugins</span>
                     )}
                   </div>
                   <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>
@@ -203,12 +248,17 @@ export const BenchmarkGrid: React.FC<BenchmarkGridProps> = ({
 
         {filtered.length === 0 && (
           <div className="info-panel" style={{ textAlign: 'center', alignItems: 'center' }}>
-            <p>No hay pruebas que coincidan con los filtros actuales.</p>
+            <p>
+              {modeFilter === 'zcode-plugins'
+                ? 'Todavía no hay entregas generadas en las carpetas -ZCODE. En cuanto generes una prueba allí, aparecerá aquí automáticamente al compilar.'
+                : 'No hay pruebas que coincidan con los filtros actuales.'}
+            </p>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => {
                 setCategory('all');
+                setModeFilter('all');
                 setModelFilter('all');
               }}
             >

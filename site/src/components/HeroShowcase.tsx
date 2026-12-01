@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BENCHMARKS } from '../data/benchmarks';
-import { MODELS, MODELS_BY_ID } from '../data/models';
+import { CATALOG_STATS, MODELS, MODELS_BY_ID } from '../data/models';
 import { assetUrl } from '../utils/paths';
 import { IconArrowRight, IconPause, IconPlay, IconSplit } from './Icons';
 
@@ -97,7 +97,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               <span className="telemetry-label">Modelos evaluados</span>
             </div>
             <div className="telemetry-cell">
-              <span className="telemetry-value">32</span>
+              <span className="telemetry-value">{CATALOG_STATS.artifactCount}</span>
               <span className="telemetry-label">Artefactos verificados</span>
             </div>
             <div className="telemetry-cell">
@@ -139,7 +139,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
           </div>
 
           <div className="stage-trio">
-            {featured.submissions.map((sub, idx) => {
+            {featured.submissions.slice(0, 3).map((sub, idx) => {
               const model = MODELS_BY_ID[sub.modelId];
               return (
                 <div key={sub.modelId} className="stage-tile">

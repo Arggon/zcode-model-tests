@@ -1,7 +1,23 @@
-import type { Benchmark } from './types';
+import generatedCatalog from './generated-catalog.json';
+import type {
+  Benchmark,
+  BenchmarkCategory,
+  BenchmarkMetricColumn,
+  BenchmarkViewerKind,
+  Submission,
+} from './types';
 
-export const BENCHMARKS: Benchmark[] = [
-  {
+const CATEGORY_LABELS: Record<BenchmarkCategory, string> = {
+  '3d-webgl': '3D / WebGL',
+  'svg-animation': 'SVG / Animación',
+  'generative-art': 'Arte generativo',
+  'fullstack-engineering': 'Ingeniería Full-Stack',
+  'zcode-plugins': 'ZCode Plugins',
+  multimedia: 'Multimedia / Lab',
+};
+
+const CURATED_BENCHMARKS: Record<string, Benchmark> = {
+  'newyork-voxel': {
     id: 'newyork-voxel',
     code: 'EXP-01',
     title: 'Diorama 3D Voxel de Nueva York (Hora Azul)',
@@ -13,12 +29,12 @@ export const BENCHMARKS: Benchmark[] = [
     dateLabel: 'Nov–Dic 2026',
     harness: 'ZCode · Chromium GPU (RTX 3090) · FFmpeg',
     summary:
-      'Comparativa directa entre GLM-5.3, GLM-5.3-Flash y GLM-5.4 construyendo desde cero un diorama voxel flotante de Nueva York en hora azul en Three.js, con loop determinista perfecto de 12 segundos (1080×1080 @ 30 fps) y escena WebGL autocontenida.',
+      'Comparativa directa entre modelos construyendo desde cero un diorama voxel flotante de Nueva York en hora azul en Three.js, con loop determinista perfecto de 12 segundos (1080×1080 @ 30 fps) y escena WebGL autocontenida.',
     evaluationFocus: [
       'Fidelidad arquitectónica de landmarks (Estatua de la Libertad, One WTC, Puente de Brooklyn, Empire State, Chrysler, Times Square, Central Park)',
       'Calidad de shaders de agua, reflejos, cascadas, iluminación en hora azul y post-procesado',
       'Determinismo matemático (renderAt(0) === renderAt(12) bit-idéntico) y continuidad de tráfico y barcos',
-      'Arquitectura de código, tiempo de construcción y disciplina de verificación visual',
+      'Arquitectura de código, navegabilidad interactiva, tiempo de construcción y disciplina de verificación visual',
     ],
     promptStatus: 'verified',
     promptText: `Create a single self-contained HTML file using three.js that renders an ultra-detailed voxel diorama of New York City on a floating island at blue hour. The first frame looks in from New York Harbor. The Statue of Liberty leads the eye toward Lower Manhattan, the Brooklyn Bridge cuts across the East River, and the lit Empire State Building anchors Midtown farther back. Build enough depth between these silhouettes that all four read clearly as the camera moves.
@@ -57,7 +73,7 @@ Inspect renders during the build. Check that the Brooklyn Bridge arches and cabl
 
 In your final reply, provide the absolute paths to new-york.html and new-york.mp4, the ffprobe resolution, fps, frame count, duration and file size, and a 3–5 line summary.`,
     promptNote:
-      'Prompt base idéntico para GLM-5.4, GLM-5.3 y GLM-5.3-Flash (variando únicamente la carpeta de entrega). GLM-5.4 recibió además una segunda iteración interactiva en la misma sesión de ZCode.',
+      'Prompt base idéntico para GLM-5.4, GLM-5.3 y GLM-5.3-Flash (variando únicamente la carpeta de entrega). GLM-5.4 recibió además una segunda iteración interactiva en la misma sesión de ZCode. Cualquier nueva entrega en carpetas -ZCODE con benchmarkId "newyork-voxel" se integra automáticamente aquí.',
     followUpPrompts: [
       {
         id: 'ny-54-nav',
@@ -69,6 +85,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       },
     ],
     metricColumns: [
+      { key: 'mode', label: 'Entorno' },
       { key: 'buildTime', label: 'Tiempo de build', mono: true },
       { key: 'htmlSize', label: 'Escena HTML', mono: true },
       { key: 'mp4Size', label: 'Video MP4', mono: true },
@@ -82,6 +99,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       {
         modelId: 'glm-5-4',
         label: 'GLM-5.4',
+        mode: 'base',
         subtitle: 'Mesher voxel + reflejos planares + navegación teclado & 10 POI (13 módulos)',
         repoPath: 'ZAI/GLM-5.4/newyork5.4',
         buildTime: '~3 h 15 min + iteración nav',
@@ -103,6 +121,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
           'Corrigió el no-determinismo entre sesiones de GTAOPass (SimplexNoise con Math.random sembrado) logrando PNG byte-idénticos entre cargas independientes',
         ],
         metrics: {
+          mode: 'Base (sin plugins)',
           buildTime: '~3 h 15 min + nav',
           htmlSize: '227 KB',
           mp4Size: '11.83 MB',
@@ -116,6 +135,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       {
         modelId: 'glm-5-3',
         label: 'GLM-5.3',
+        mode: 'base',
         subtitle: 'InstancedMesh en 4 cubetas + shaders GLSL + build en 35 min',
         repoPath: 'ZAI/GLM-5.3/newyork5.3',
         buildTime: '35 min 31 s',
@@ -137,6 +157,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
           'Bucle C∞ con riel doble de 24 s para ferris/taxis acuáticos ocultando reinicios tras muelles',
         ],
         metrics: {
+          mode: 'Base (sin plugins)',
           buildTime: '35 min 31 s',
           htmlSize: '103.1 KB',
           mp4Size: '10.1 MB',
@@ -150,6 +171,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       {
         modelId: 'glm-5-3-flash',
         label: 'GLM-5.3-Flash',
+        mode: 'base',
         subtitle: 'Build más rápido (~33 min) con GTAO + bloom + three@0.174.0',
         repoPath: 'ZAI/GLM-5.3-Flash/newyork5.3flash',
         buildTime: '~33 min',
@@ -171,6 +193,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
           'Determinismo validado con SHA-256 exacto en t=0/12 (669c78547070) y doble búsqueda en t=3 (d1208d56d890)',
         ],
         metrics: {
+          mode: 'Base (sin plugins)',
           buildTime: '~33 min',
           htmlSize: '107.4 KB',
           mp4Size: '9.35 MB',
@@ -188,7 +211,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       'GLM-5.3 y GLM-5.3-Flash entregan resultados sorprendentemente completos en ~33–35 minutos, con determinismo SHA-256 verificado y shaders personalizados.',
     ],
   },
-  {
+  'pelican-bicycle': {
     id: 'pelican-bicycle',
     code: 'EXP-02',
     title: 'Pelícano en bicicleta — SVG y animación',
@@ -210,6 +233,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
     promptNote:
       'Prompt literal verificado en las sesiones de ZCode de GLM-5.3 y GLM-5.3-Flash (y variante v2 en GLM-5.4).',
     metricColumns: [
+      { key: 'mode', label: 'Entorno' },
       { key: 'staticSize', label: 'SVG estático', mono: true },
       { key: 'animatedSize', label: 'SVG animado', mono: true },
       { key: 'videoExport', label: 'Exportación video' },
@@ -220,6 +244,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       {
         modelId: 'glm-5-4',
         label: 'GLM-5.4',
+        mode: 'base',
         subtitle: 'Versión v2 depurada en SVG estático (9.6 KB) y SMIL animado (26.1 KB)',
         repoPath: 'ZAI/GLM-5.4',
         deliverableSize: '9.6 KB estático · 26.1 KB animado',
@@ -250,6 +275,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
           'Sin exportación MP4/GIF en esta entrega (vectorial nativo)',
         ],
         metrics: {
+          mode: 'Base (sin plugins)',
           staticSize: '9.6 KB',
           animatedSize: '26.1 KB',
           videoExport: 'No (SVG puro)',
@@ -260,6 +286,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       {
         modelId: 'glm-5-3',
         label: 'GLM-5.3',
+        mode: 'base',
         subtitle: 'Dos ilustraciones distintas + script Python con cinemática inversa (IK) + MP4/GIF',
         repoPath: 'ZAI/GLM-5.3',
         deliverableSize: '5.9–60.1 KB SVG · 2 MP4 + GIF',
@@ -312,6 +339,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
           'Exportó renders en MP4, GIF y PNG además de los SVG fuente',
         ],
         metrics: {
+          mode: 'Base (sin plugins)',
           staticSize: '5.9 KB',
           animatedSize: '19.4 KB / 60.1 KB',
           videoExport: 'Sí (2 MP4 + GIF)',
@@ -322,6 +350,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       {
         modelId: 'glm-5-3-flash',
         label: 'GLM-5.3-Flash',
+        mode: 'base',
         subtitle: 'Ilustración costera animada en SVG (15.8 KB) + render MP4 (884 KB)',
         repoPath: 'ZAI/GLM-5.3-Flash',
         deliverableSize: '15.8 KB SVG · 884 KB MP4',
@@ -349,6 +378,7 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
           'Incluye exportación limpia a video MP4 de 884 KB',
         ],
         metrics: {
+          mode: 'Base (sin plugins)',
           staticSize: '—',
           animatedSize: '15.8 KB',
           videoExport: 'Sí (MP4 884 KB)',
@@ -363,7 +393,131 @@ In your final reply, provide the absolute paths to new-york.html and new-york.mp
       'GLM-5.3-Flash resolvió ilustración costera + exportación MP4 en un paquete muy liviano.',
     ],
   },
-];
+};
+
+function inferColumnsFromSubmissions(subs: Submission[]): BenchmarkMetricColumn[] {
+  const keys = new Set<string>(['mode']);
+  for (const s of subs) {
+    for (const k of Object.keys(s.metrics || {})) keys.add(k);
+  }
+  const labels: Record<string, { label: string; mono?: boolean }> = {
+    mode: { label: 'Entorno' },
+    buildTime: { label: 'Tiempo de build', mono: true },
+    htmlSize: { label: 'Escena HTML', mono: true },
+    mp4Size: { label: 'Video MP4', mono: true },
+    architecture: { label: 'Arquitectura' },
+    plugins: { label: 'Plugins ZCode' },
+    supersampling: { label: 'Supersampling', mono: true },
+    renderTech: { label: 'Motor / Post-FX' },
+    interactive: { label: 'Modo interactivo' },
+    determinism: { label: 'Determinismo', mono: true },
+  };
+  return Array.from(keys).map((key) => ({
+    key,
+    label: labels[key]?.label ?? key,
+    mono: labels[key]?.mono,
+  }));
+}
+
+interface GeneratedBenchmarkBucket {
+  meta: {
+    id: string;
+    title: string;
+    shortTitle: string;
+    category: BenchmarkCategory;
+    categoryLabel?: string;
+    viewerKind: BenchmarkViewerKind;
+    dateLabel: string;
+    harness: string;
+    summary: string;
+    evaluationFocus: string[];
+    promptStatus: 'verified' | 'pending';
+    promptText: string;
+    promptNote: string;
+    followUpPrompts?: Benchmark['followUpPrompts'];
+    takeaways: string[];
+    metricColumns?: BenchmarkMetricColumn[] | null;
+  };
+  submissions: Submission[];
+}
+
+function buildBenchmarks(): Benchmark[] {
+  const buckets = generatedCatalog.benchmarks as unknown as GeneratedBenchmarkBucket[];
+  const resultMap = new Map<string, Benchmark>();
+
+  // 1. Sembrar los curados
+  for (const [id, bench] of Object.entries(CURATED_BENCHMARKS)) {
+    resultMap.set(id, {
+      ...bench,
+      submissions: [...bench.submissions],
+      followUpPrompts: bench.followUpPrompts ? [...bench.followUpPrompts] : [],
+    });
+  }
+
+  let nextCodeNum = Object.keys(CURATED_BENCHMARKS).length + 1;
+
+  // 2. Fusionar descubrimientos automáticos (nuevas entregas de modelos -ZCODE o benchmarks nuevos)
+  for (const bucket of buckets) {
+    const existing = resultMap.get(bucket.meta.id);
+    if (existing) {
+      const existingIds = new Set(existing.submissions.map((s) => s.modelId));
+      for (const sub of bucket.submissions) {
+        if (!existingIds.has(sub.modelId)) {
+          existing.submissions.push(sub);
+          existingIds.add(sub.modelId);
+        }
+      }
+      if (bucket.meta.followUpPrompts?.length) {
+        const seenFp = new Set((existing.followUpPrompts ?? []).map((f) => f.id));
+        for (const fp of bucket.meta.followUpPrompts) {
+          if (!seenFp.has(fp.id)) {
+            existing.followUpPrompts = [...(existing.followUpPrompts ?? []), fp];
+          }
+        }
+      }
+    } else {
+      const cat: BenchmarkCategory =
+        bucket.meta.category in CATEGORY_LABELS ? bucket.meta.category : 'multimedia';
+      const code = `EXP-${String(nextCodeNum).padStart(2, '0')}`;
+      nextCodeNum += 1;
+      const metricColumns =
+        bucket.meta.metricColumns && bucket.meta.metricColumns.length > 0
+          ? bucket.meta.metricColumns
+          : inferColumnsFromSubmissions(bucket.submissions);
+
+      resultMap.set(bucket.meta.id, {
+        id: bucket.meta.id,
+        code,
+        title: bucket.meta.title,
+        shortTitle: bucket.meta.shortTitle,
+        category: cat,
+        categoryLabel: bucket.meta.categoryLabel || CATEGORY_LABELS[cat],
+        viewerKind: bucket.meta.viewerKind,
+        dateLabel: bucket.meta.dateLabel,
+        harness: bucket.meta.harness,
+        summary: bucket.meta.summary,
+        evaluationFocus:
+          bucket.meta.evaluationFocus.length > 0
+            ? bucket.meta.evaluationFocus
+            : ['Calidad visual y técnica de la entrega generada', 'Uso efectivo de herramientas y plugins de ZCode'],
+        promptStatus: bucket.meta.promptStatus,
+        promptText: bucket.meta.promptText,
+        promptNote: bucket.meta.promptNote,
+        followUpPrompts: bucket.meta.followUpPrompts,
+        metricColumns,
+        submissions: bucket.submissions,
+        takeaways:
+          bucket.meta.takeaways.length > 0
+            ? bucket.meta.takeaways
+            : ['Prueba descubierta e integrada automáticamente desde el repositorio.'],
+      });
+    }
+  }
+
+  return Array.from(resultMap.values());
+}
+
+export const BENCHMARKS: Benchmark[] = buildBenchmarks();
 
 export const BENCHMARKS_BY_ID: Record<string, Benchmark> = Object.fromEntries(
   BENCHMARKS.map((b) => [b.id, b])
