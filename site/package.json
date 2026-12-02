@@ -9,6 +9,7 @@
     "dev": "npm run sync && vite",
     "build": "npm run sync && tsc -b && vite build",
     "check": "npm run sync:check && tsc -b && vite build",
+    "verify-run": "node scripts/verify-run.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4178"
   },
   "dependencies": {

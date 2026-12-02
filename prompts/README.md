@@ -45,6 +45,12 @@ Todas las carpetas de entrega van dentro de `ZAI/<Modelo>-ZCODE/`. «Visor» es 
 | [`color-vs-monochrome-fight`](color-vs-monochrome-fight/PROMPT.md) | Pelea anime 50 s entre color y tinta, centrada en el peso del impacto | `color-vs-monochrome-fight` · voxel-3d | `color-vs-monochrome-fight-zcode/` | browser-use, soundcraft |
 | [`anime-impact-scene`](anime-impact-scene/PROMPT.md) | Brief abierto: una escena anime de impacto, íntegramente en código | `anime-impact-scene` · voxel-3d | `anime-impact-scene-zcode/` | browser-use, design, soundcraft |
 
+### SVG y animación vectorial
+
+| Prompt | Qué pide | benchmarkId · visor | Carpeta de entrega | Plugins con sentido |
+|---|---|---|---|---|
+| [`pelican-bicycle`](pelican-bicycle/PROMPT.md) | El clásico benchmark visual: un pelícano montando en bicicleta en un solo SVG animado (EXP-02) | `pelican-bicycle` · svg-compare | `pelican-bicycle-zcode/` | vectorcraft, browser-use, design |
+
 ### Fuera del navegador o con activos de entrada
 
 | Prompt | Qué pide | benchmarkId · visor | Carpeta de entrega | Plugins con sentido |
@@ -55,14 +61,30 @@ Todas las carpetas de entrega van dentro de `ZAI/<Modelo>-ZCODE/`. «Visor» es 
 | [`voice-noise-music-video`](voice-noise-music-video/PROMPT.md) | Canción popular recreada solo con 6 ruidos de voz + videoclip anime (requiere `noises.m4a`) | `voice-noise-music-video` · voxel-3d | `voice-noise-music-video-zcode/` | soundcraft, video-generation, image-generation |
 | [`whopper-ad-recreation`](whopper-ad-recreation/PROMPT.md) | Recreación 1:1 de un anuncio de 30 s en código + comparación (requiere el vídeo original) | `whopper-ad-recreation` · voxel-3d | `whopper-ad-recreation-zcode/` | browser-use, photocraft, vectorcraft |
 
-**Estado:** solo `new-york` se ha ejecutado (GLM-5.4, GLM-5.3 y GLM-5.3-Flash en modo ZCode Plugins). Los otros 20 están pendientes de primera ejecución.
+**Estado:** `new-york` y `pelican-bicycle` se han ejecutado en los tres modelos (GLM-5.4, GLM-5.3 y GLM-5.3-Flash en modo ZCode Plugins). Los otros 20 prompts derivados están pendientes de primera ejecución.
 
 ## Cómo ejecutar un prompt
+
+### Automático: `/test:run`
+
+Desde una sesión de ZCode cuyo workspace sea la raíz del repositorio:
+
+```text
+/test:run <nombre>
+```
+
+El comando (`.agents/commands/test/run.md`) lanza en paralelo una sesión de ZCode por cada carpeta `ZAI/<Modelo>-ZCODE/` que aún no tiene el benchmark, con el modelo que corresponde a esa carpeta, y le envía `prompts/<nombre>/PROMPT.md` tal cual. Luego espera las sesiones, verifica la ingesta con `npm run verify-run` y `npm run check`, y reporta una tabla por modelo.
+
+- Acepta nombres de modelo para limitar los objetivos (`/test:run new-york GLM-5.4-ZCODE`) y las palabras clave `force` (relanzar una entrega existente; la anterior se renombra, no se borra) y `commit` (commit en `feat/<benchmarkId>-zcode` si la verificación pasa; nunca hace push).
+- Reinvocarlo reanuda una corrida interrumpida sin duplicar sesiones: cada sesión se titula `[test] <benchmarkId>`.
+- Si una sesión hija se detiene pidiendo permisos, el comando lo avisa; se aprueba en esa sesión y se reinvoca.
+
+### Manual
 
 1. Abre una sesión de ZCode con los plugins oficiales activos cuyo workspace sea `ZAI/<Modelo>-ZCODE/`.
 2. Pega el contenido de `prompts/<nombre>/PROMPT.md` tal cual, sin retoques.
 3. Al terminar, la carpeta de entrega debe contener los entregables del brief, `PROMPT.md` (copia literal) y `benchmark.json` (esquema rellenado con valores reales).
-4. Verifica la ingesta con `cd site && npm run check`; el sitio agrupa automáticamente la entrega con las de otros modelos por `benchmarkId`.
+4. Verifica la ingesta con `cd site && npm run verify-run -- <benchmarkId>` y `npm run check`; el sitio agrupa automáticamente la entrega con las de otros modelos por `benchmarkId`.
 
 ### Activos de entrada
 
@@ -100,6 +122,7 @@ Cambios que van más allá de las normalizaciones generales:
 | `leviathan-engine` | `%LOCALAPPDATA%\ms-playwright` se amplía a la caché de Playwright en los tres sistemas; «RTX 4070 Ti» pasa a «NVIDIA GPU». | El laboratorio corre en Linux con otra GPU. |
 | `worlds-within-worlds`, `dark-fantasy-castle`, `the-tide-bell` | Se eliminan las referencias a otros renders en curso en la misma máquina; se mantiene el límite de 4 workers del último. | Eran circunstancias del entorno del autor. |
 | `the-tide-bell`, `whopper-ad-recreation` | «Don't upload or publish anything» se matiza: el agente no publica nada; la ingesta en el sitio la hace el pipeline del laboratorio. | El prompt original daba la orden en un contexto privado. |
+| `pelican-bicycle` | Brief de una línea más un contrato de entrega mínimo: se fija el nombre del SVG (`pelican-bicycle.svg`) y se exige verificación en Chromium. Las variantes extra (versión estática, MP4/GIF, script) son opcionales y las elige cada modelo. | No es un prompt derivado: es el EXP-02 propio del laboratorio. |
 
 Dos mensajes que el autor envió a mitad de la ejecución de `galaxy-space-shooter-swarm` quedan fuera del prompt; úsalos como seguimiento si quieres replicar el experimento: «Can you please only ask the agents the exact question i asked you? Not extra words that you addedd.» y «I assume the trees and landscape will be improved?».
 
@@ -107,5 +130,6 @@ Dos mensajes que el autor envió a mitad de la ejecución de `galaxy-space-shoot
 
 - **Autor de los prompts originales:** [`RezAIT00`](https://github.com/RezAIT00), dueño de [`agent-demos`](https://github.com/RezAIT00/agent-demos). Los briefs son suyos y se reproducen aquí como inspiración y base de esta biblioteca.
 - **Prompt de origen:** [`RezAIT00/agent-demos/prompts/<nombre>/prompt.md`](https://github.com/RezAIT00/agent-demos/tree/main/prompts) en el commit [`217dcf14b9dc`](https://github.com/RezAIT00/agent-demos/commit/217dcf14b9dc) (1 de diciembre de 2026). Ese repositorio no declara licencia: los briefs se reproducen aquí como prompts fijos con atribución, que es el uso que su autor documenta («Every model gets the same prompt, word for word»).
+- **Excepción:** `pelican-bicycle` no procede de `agent-demos`. Es el benchmark clásico de Simon Willison («Generate an SVG of a pelican riding a bicycle», 2023), que este laboratorio usa como EXP-02 desde su primera versión; aquí se adapta al mismo formato que el resto de la biblioteca.
 - **Tamaño de la adaptación:** en 17 de los 20 prompts derivados solo se modifican entre 4 y 12 líneas del original (sobre briefs de 49 a 200 líneas), siempre de entrega, verificación o respuesta final; todo lo demás son adiciones puras y el resto del texto es idéntico byte a byte al fuente. De los otros tres, `anime-impact-scene` no modifica ninguna línea (solo añade el contrato de entrega a un brief de una línea), `voice-noise-music-video` cambia las 2 líneas de rutas y `galaxy-space-shooter-swarm` es el único reescrito.
 - **Derechos sobre los resultados:** varios benchmarks producen material con implicaciones de terceros (un anuncio con su audio original, una versión de una canción popular, nombres de parques temáticos y de Manhattan). Antes de publicar una entrega en el sitio, revisa lo que el propio prompt pide conservar (sin logos, sin personajes, trabajo privado).

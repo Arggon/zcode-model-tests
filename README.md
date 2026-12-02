@@ -31,7 +31,15 @@ El script `site/scripts/sync-artifacts.mjs` escanea automáticamente las carpeta
 
 ## Biblioteca de prompts
 
-[`prompts/`](prompts/README.md) contiene 21 prompts fijos, creados por [RezAIT00](https://github.com/RezAIT00) en [`agent-demos`](https://github.com/RezAIT00/agent-demos) y adaptados aquí (ver [Créditos e inspiración](#créditos-e-inspiración)), ya formateados para el modo **ZCode Plugins**: brief creativo intacto + bloque `ZCode plugins` + carpeta de entrega `<nombre>-zcode/` + contrato de auto-ingesta (`PROMPT.md` y `benchmark.json`). Se pegan tal cual en una sesión de ZCode; el resultado se deposita en `ZAI/<Modelo>-ZCODE/<nombre>-zcode/` y el sitio lo descubre sin tocar código. El índice, los activos de entrada necesarios y el detalle de cada adaptación están en [`prompts/README.md`](prompts/README.md).
+[`prompts/`](prompts/README.md) contiene 21 prompts fijos, creados por [RezAIT00](https://github.com/RezAIT00) en [`agent-demos`](https://github.com/RezAIT00/agent-demos) y adaptados aquí (ver [Créditos e inspiración](#créditos-e-inspiración)), ya formateados para el modo **ZCode Plugins**: brief creativo intacto + bloque `ZCode plugins` + carpeta de entrega `<nombre>-zcode/` + contrato de auto-ingesta (`PROMPT.md` y `benchmark.json`). A ellos se suma `pelican-bicycle`, el EXP-02 del laboratorio, en el mismo formato.
+
+Para correr cualquiera de ellos en todos los modelos, desde una sesión de ZCode con la raíz del repositorio como workspace:
+
+```text
+/test:run <nombre>
+```
+
+El comando lanza una sesión de ZCode por cada carpeta `ZAI/<Modelo>-ZCODE/` que aún no tiene el benchmark, con el modelo que corresponde a esa carpeta; el resultado se deposita en `ZAI/<Modelo>-ZCODE/<nombre>-zcode/` y el sitio lo descubre sin tocar código. También se pueden pegar a mano en una sesión. El índice, los activos de entrada necesarios y el detalle de cada adaptación están en [`prompts/README.md`](prompts/README.md).
 
 ---
 
