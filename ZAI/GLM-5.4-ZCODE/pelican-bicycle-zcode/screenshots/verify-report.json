@@ -1,0 +1,85 @@
+{
+  "file": "/mnt/datos/Projects/modelTests/ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/pelican-bicycle.svg",
+  "chromium": "Chrome/158.0.8127.88 (15.8.62.31)",
+  "problems": [],
+  "checks": {
+    "document": {
+      "isSvgDocument": true,
+      "parserErrors": 0,
+      "viewBox": "0 0 960 600",
+      "animate": 17,
+      "animateTransform": 38,
+      "animateMotion": 1,
+      "scripts": 1,
+      "images": 0,
+      "externalRefs": [],
+      "cssExternal": false,
+      "elements": 399,
+      "timeline": true,
+      "runningAtLoad": true
+    },
+    "live": {
+      "tA": 0.20000000298023224,
+      "tB": 0.949999988079071,
+      "changedPx": 105769,
+      "totalPx": 2304000,
+      "fraction": 0.045906684027777776,
+      "bbox": [
+        0,
+        82,
+        1919,
+        1136
+      ]
+    },
+    "mechanics": {
+      "samples": 121,
+      "near": {
+        "maxGap": 0.24184609849475566,
+        "at": 0.43333333333333335
+      },
+      "far": {
+        "maxGap": 0.24184609849479852,
+        "at": 1.4333333333333333
+      },
+      "maxOpposition": 0.00000612527050751345,
+      "maxPedalRadiusErr": 1.4210854715202004e-13,
+      "maxPedalTilt": 0,
+      "footOnTop": {
+        "min": 0.12743687948579918,
+        "max": 0.823291762493227
+      },
+      "wheelRevolutions": 2.941176435682509,
+      "chainTravelPerCrankRev": -138.42200000000003
+    },
+    "imgContext": {
+      "changedPx": 126889,
+      "fraction": 0.055073350694444446
+    },
+    "reducedMotion": {
+      "paused": true,
+      "changedPx": 0
+    },
+    "static": {
+      "bytes": 23405,
+      "motionPx": 0,
+      "diffVsFrame0Px": 0,
+      "bbox": null
+    },
+    "networkRequests": {
+      "svg": 1,
+      "imgHarness": 2
+    }
+  },
+  "frames": [
+    "frame_t0.00s.png",
+    "frame_t0.25s.png",
+    "frame_t0.50s.png",
+    "frame_t0.75s.png",
+    "frame_t1.00s.png",
+    "frame_t1.25s.png",
+    "frame_t1.50s.png",
+    "frame_t1.75s.png"
+  ],
+  "ok": true,
+  "bytes": 36934
+}

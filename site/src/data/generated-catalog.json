@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T19:33:04.265Z",
-  "artifactCount": 53,
+  "generatedAt": "2026-12-02T01:56:03.499Z",
+  "artifactCount": 95,
   "models": [
     {
       "id": "glm-5-3",
@@ -61,163 +61,6 @@
     }
   ],
   "benchmarks": [
-    {
-      "meta": {
-        "id": "pelican-bicycle",
-        "title": "Pelícano en bicicleta — SVG y animación",
-        "shortTitle": "Pelícano en bicicleta",
-        "category": "svg-animation",
-        "categoryLabel": "SVG / Animación",
-        "viewerKind": "svg-compare",
-        "dateLabel": "Nov–Dic 2026",
-        "harness": "ZCode · SVG / SMIL / Python / FFmpeg",
-        "summary": "Benchmark visual de pelícano montando en bicicleta.",
-        "evaluationFocus": [],
-        "promptStatus": "verified",
-        "promptText": "create an animated svg of a pelican riding a bicycle",
-        "promptNote": "Prompt literal verificado en sesiones de ZCode.",
-        "followUpPrompts": [],
-        "takeaways": [],
-        "metricColumns": null
-      },
-      "submissions": [
-        {
-          "modelId": "glm-5-3",
-          "label": "GLM-5.3",
-          "mode": "base",
-          "pluginsUsed": [],
-          "subtitle": "5 variantes vectoriales/video descubiertas automáticamente",
-          "repoPath": "ZAI/GLM-5.3",
-          "deliverableSize": "5 entregables",
-          "svgVariants": [
-            {
-              "id": "pelican-bicycle-animated-svg",
-              "label": "Pelican Bicycle Animated",
-              "kind": "animated-svg",
-              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.svg",
-              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.svg",
-              "sizeLabel": "18.9 KB"
-            },
-            {
-              "id": "pelican-riding-bicycle-svg",
-              "label": "Pelican Riding Bicycle",
-              "kind": "animated-svg",
-              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.svg",
-              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.svg",
-              "sizeLabel": "58.7 KB"
-            },
-            {
-              "id": "pelican-bicycle-svg",
-              "label": "Pelican Bicycle",
-              "kind": "static-svg",
-              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.svg",
-              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.svg",
-              "sizeLabel": "5.8 KB"
-            },
-            {
-              "id": "pelican-bicycle-animated-mp4",
-              "label": "Pelican Bicycle Animated (MP4)",
-              "kind": "video",
-              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.mp4",
-              "sizeLabel": "530.0 KB"
-            },
-            {
-              "id": "pelican-riding-bicycle-mp4",
-              "label": "Pelican Riding Bicycle (MP4)",
-              "kind": "video",
-              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-riding-bicycle.mp4",
-              "sizeLabel": "2.70 MB"
-            }
-          ],
-          "highlights": [
-            "Detectado automáticamente en ZAI/GLM-5.3"
-          ],
-          "metrics": {
-            "mode": "Base (sin plugins)",
-            "staticSize": "5.8 KB",
-            "animatedSize": "18.9 KB / 58.7 KB",
-            "videoExport": "Sí (2 MP4)",
-            "technique": "SVG + animación",
-            "variants": "8 archivos"
-          }
-        },
-        {
-          "modelId": "glm-5-3-flash",
-          "label": "GLM-5.3-Flash",
-          "mode": "base",
-          "pluginsUsed": [],
-          "subtitle": "2 variantes vectoriales/video descubiertas automáticamente",
-          "repoPath": "ZAI/GLM-5.3-Flash",
-          "deliverableSize": "2 entregables",
-          "svgVariants": [
-            {
-              "id": "pelican-bicycle-svg",
-              "label": "Pelican Bicycle",
-              "kind": "animated-svg",
-              "src": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.svg",
-              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.svg",
-              "sizeLabel": "15.4 KB"
-            },
-            {
-              "id": "pelican-bicycle-mp4",
-              "label": "Pelican Bicycle (MP4)",
-              "kind": "video",
-              "src": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.mp4",
-              "sizeLabel": "863.3 KB"
-            }
-          ],
-          "highlights": [
-            "Detectado automáticamente en ZAI/GLM-5.3-Flash"
-          ],
-          "metrics": {
-            "mode": "Base (sin plugins)",
-            "staticSize": "—",
-            "animatedSize": "15.4 KB",
-            "videoExport": "Sí (1 MP4)",
-            "technique": "SVG + animación",
-            "variants": "2 archivos"
-          }
-        },
-        {
-          "modelId": "glm-5-4",
-          "label": "GLM-5.4",
-          "mode": "base",
-          "pluginsUsed": [],
-          "subtitle": "2 variantes vectoriales/video descubiertas automáticamente",
-          "repoPath": "ZAI/GLM-5.4",
-          "deliverableSize": "2 entregables",
-          "svgVariants": [
-            {
-              "id": "pelican-bicycle-v2-animated-svg",
-              "label": "Pelican Bicycle V2 Animated",
-              "kind": "animated-svg",
-              "src": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2-animated.svg",
-              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2-animated.svg",
-              "sizeLabel": "25.5 KB"
-            },
-            {
-              "id": "pelican-bicycle-v2-svg",
-              "label": "Pelican Bicycle V2",
-              "kind": "static-svg",
-              "src": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2.svg",
-              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2.svg",
-              "sizeLabel": "9.3 KB"
-            }
-          ],
-          "highlights": [
-            "Detectado automáticamente en ZAI/GLM-5.4"
-          ],
-          "metrics": {
-            "mode": "Base (sin plugins)",
-            "staticSize": "9.3 KB",
-            "animatedSize": "25.5 KB",
-            "videoExport": "No (SVG puro)",
-            "technique": "SVG + animación",
-            "variants": "2 archivos"
-          }
-        }
-      ]
-    },
     {
       "meta": {
         "id": "newyork-voxel",
@@ -538,6 +381,504 @@
             "interactive": "WASD/Arrows/QE/RF/TG/+- + ratón/táctil + 10 POIs (1–0) + frustum offset + brújula",
             "determinism": "SHA-256 bit-exacto cross-session y t=0 ≡ t=12",
             "consoleErrors": "0"
+          }
+        }
+      ]
+    },
+    {
+      "meta": {
+        "id": "pelican-bicycle",
+        "title": "Pelican Bicycle",
+        "shortTitle": "Pelican Bicycle",
+        "category": "multimedia",
+        "viewerKind": "multimedia",
+        "dateLabel": "2026-12",
+        "harness": "ZCode · Modo base",
+        "summary": "Prueba auto-descubierta desde ZAI/GLM-5.3/pelican5.3 con artefactos generados por GLM-5.3.",
+        "evaluationFocus": [],
+        "promptStatus": "verified",
+        "promptText": "create an animated svg of a pelican riding a bicycle\n\n## ZCode plugins\nThis workspace has ZCode's official plugins enabled (design, browser-use, blender, godot, unity, unreal-engine, vectorcraft, photocraft, image-generation, image-search, video-generation, hyper3d-3d, soundcraft, pdfcraft, deckcraft, designcraft, wordcraft, gridcraft, cadcraft, excalidraw).\n- Use whichever ones genuinely raise quality or verification for this task: `vectorcraft` to inspect or refine the vector drawing, `browser-use` or playwright-core with real Chromium to open the SVG and check that it renders and animates, and the `design` skill for composition, palette and line quality.\n- The brief asks for an SVG, so it has to be drawn in code: the generative plugins (image-generation, video-generation, hyper3d-3d) are not a shortcut around that and are not needed here.\n- Before invoking any credit-consuming generation plugin (image-generation, video-generation, hyper3d-3d), check whether the task actually needs it and keep usage disciplined.\n- Record every plugin you actually used in benchmark.json (pluginsUsed).\n\n## Delivery\nWork only inside `pelican-bicycle-zcode/` (create it) inside the current model workspace, apart from tool installs and caches.\n- `pelican-bicycle.svg`: the animated SVG, a single self-contained file. No external files, fonts or network resources, and it must animate when opened directly in a browser. Any animation technique is allowed (SMIL, CSS, an inline script): whichever you choose, say so in NOTES.md and benchmark.json.\n- Extra variants are optional: a static version, an MP4 or GIF export, a generator script. Add them only if they add something, keep them in the folder root with clear names, and list them in benchmark.json.\n- `NOTES.md`: what you built, the animation technique, the verification you ran, total active build time, and the ZCode plugins you actually used.\nWork through the task to the finished result in this turn. Don't stop to ask questions; make your own calls and note them in NOTES.md. Look at your own render again and again while you build and critique it harshly against the brief: does it read as a pelican, is it convincingly on the bicycle, do the wheels turn and do the feet follow the pedals? Verify the file in real Chromium: it parses without errors, it animates (compare frames captured at two different moments) and there are zero console errors. Keep loose PNGs out of the folder root (verification captures go in screenshots/). node_modules/, .cache/ and preview/ are ignored by the site.\n\n## ZCode Model Lab auto-ingestion\nThe site picks up `pelican-bicycle-zcode/` automatically and matches this run to the existing benchmark by the `benchmarkId` below, not by folder name. Also write these two files:\n- PROMPT.md: this exact prompt, verbatim.\n- benchmark.json: this schema filled with real values (the size cells must reflect what your files actually weigh):\n\n{\n  \"benchmarkId\": \"pelican-bicycle\",\n  \"title\": \"Pelícano en bicicleta — SVG y animación\",\n  \"shortTitle\": \"Pelícano en bicicleta\",\n  \"category\": \"svg-animation\",\n  \"categoryLabel\": \"SVG / Animación\",\n  \"viewerKind\": \"svg-compare\",\n  \"harness\": \"ZCode · Plugins activos\",\n  \"summary\": \"El clásico benchmark visual de razonamiento espacial y dibujo vectorial: un pelícano montando en bicicleta en un SVG animado. Se comparan lado a lado las entregas de cada modelo, en modo base y con plugins de ZCode.\",\n  \"evaluationFocus\": [\n    \"Anatomía y coherencia mecánica (contacto de patas con pedales, alineación de cuadro, manillar y ruedas)\",\n    \"Calidad de composición, paleta y limpieza del trazado SVG\",\n    \"Fluidez de la animación (SMIL nativo frente a cinemática inversa precomputada y render MP4)\"\n  ],\n  \"subtitle\": \"<1 line: what this run built>\",\n  \"buildTime\": \"<real active build time, e.g. 25 min>\",\n  \"architecture\": \"<e.g. SVG + SMIL nativo>\",\n  \"pluginsUsed\": [\n    \"<plugins actually used>\"\n  ],\n  \"prompt\": \"<exact prompt text>\",\n  \"highlights\": [\n    \"<3–4 concrete technical highlights>\"\n  ],\n  \"metrics\": {\n    \"buildTime\": \"<same real time>\",\n    \"staticSize\": \"<size of the static SVG, or \\\"—\\\" if you did not deliver one>\",\n    \"animatedSize\": \"<size of pelican-bicycle.svg>\",\n    \"videoExport\": \"<e.g. Sí (MP4) | No (SVG puro)>\",\n    \"technique\": \"<e.g. SMIL nativo | CSS | script>\",\n    \"variants\": \"<N archivos>\"\n  }\n}\n\nIn your final reply, provide the absolute paths to the deliverables, the size of each file, the animation technique, whether it rendered and animated in Chromium, and a 3–5 line summary.",
+        "promptNote": "Prompt cargado automáticamente desde benchmark.json.",
+        "followUpPrompts": [],
+        "takeaways": [],
+        "metricColumns": null
+      },
+      "submissions": [
+        {
+          "modelId": "glm-5-3",
+          "label": "GLM-5.3",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "530.0 KB MP4 · 2 SVG · 1 img · 1 extra",
+          "repoPath": "ZAI/GLM-5.3/pelican5.3",
+          "deliverableSize": "530.0 KB MP4 · 2 SVG · 1 img · 1 extra",
+          "videoSrc": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.mp4",
+          "extraVideos": [],
+          "screenshots": [
+            {
+              "id": "pelican-bicycle-png",
+              "label": "Pelican Bicycle",
+              "caption": "Pelican Bicycle (ZAI/GLM-5.3/pelican5.3/pelican-bicycle.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.png"
+            }
+          ],
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-animated-svg",
+              "label": "Pelican Bicycle Animated (animado)",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.svg",
+              "sizeLabel": "18.9 KB"
+            },
+            {
+              "id": "pelican-bicycle-svg",
+              "label": "Pelican Bicycle",
+              "kind": "static-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle.svg",
+              "sizeLabel": "5.8 KB"
+            }
+          ],
+          "extraArtifacts": [
+            {
+              "label": "pelican-bicycle-animated.gif",
+              "ext": "GIF",
+              "sizeLabel": "3.05 MB",
+              "src": "artifacts/pelican-bicycle/glm-5-3/pelican-bicycle-animated.gif"
+            }
+          ],
+          "highlights": [
+            "Entrega detectada automáticamente en ZAI/GLM-5.3/pelican5.3"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)",
+            "mp4Size": "530.0 KB"
+          }
+        },
+        {
+          "modelId": "glm-5-3-flash",
+          "label": "GLM-5.3-Flash",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "863.3 KB MP4 · 1 SVG",
+          "repoPath": "ZAI/GLM-5.3-Flash/pelican5.3flash",
+          "deliverableSize": "863.3 KB MP4 · 1 SVG",
+          "videoSrc": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.mp4",
+          "extraVideos": [],
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-svg",
+              "label": "Pelican Bicycle (animado)",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3-flash/pelican-bicycle.svg",
+              "sizeLabel": "15.4 KB"
+            }
+          ],
+          "highlights": [
+            "Entrega detectada automáticamente en ZAI/GLM-5.3-Flash/pelican5.3flash"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)",
+            "mp4Size": "863.3 KB"
+          }
+        },
+        {
+          "modelId": "glm-5-3-flash-zcode",
+          "label": "GLM-5.3-Flash-ZCODE",
+          "mode": "zcode-plugins",
+          "pluginsUsed": [
+            "playwright-core + Chromium del sistema (verificación de render/animación y captura de frames)"
+          ],
+          "subtitle": "Pelícano ciclista en SVG 100 % SMIL con patas resueltas por cinemática inversa precomputada, transmisión sincronizada y parallax continuo.",
+          "repoPath": "ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode",
+          "buildTime": "60 min",
+          "deliverableSize": "589.8 KB MP4 · 2 SVG · 8 img",
+          "architecture": "SVG 960×600 + SMIL nativo (loop global de 360 s) emitido por generador Node con IK de 2 segmentos",
+          "videoSrc": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/pelican-bicycle.mp4",
+          "extraVideos": [],
+          "screenshots": [
+            {
+              "id": "live-a-png",
+              "label": "Live A",
+              "caption": "Live A (ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode/live-a.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/screenshots_live-a.png"
+            },
+            {
+              "id": "live-b-png",
+              "label": "Live B",
+              "caption": "Live B (ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode/live-b.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/screenshots_live-b.png"
+            },
+            {
+              "id": "loop-0s-png",
+              "label": "Loop 0s",
+              "caption": "Loop 0s (ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode/loop-0s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/screenshots_loop-0s.png"
+            },
+            {
+              "id": "loop-360s-png",
+              "label": "Loop 360s",
+              "caption": "Loop 360s (ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode/loop-360s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/screenshots_loop-360s.png"
+            },
+            {
+              "id": "still-00s-png",
+              "label": "Still 00s",
+              "caption": "Still 00s (ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode/still_00s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/screenshots_still_00s.png"
+            },
+            {
+              "id": "still-02s-png",
+              "label": "Still 02s",
+              "caption": "Still 02s (ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode/still_02s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/screenshots_still_02s.png"
+            },
+            {
+              "id": "still-04s-png",
+              "label": "Still 04s",
+              "caption": "Still 04s (ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode/still_04s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/screenshots_still_04s.png"
+            },
+            {
+              "id": "still-05s-png",
+              "label": "Still 05s",
+              "caption": "Still 05s (ZAI/GLM-5.3-Flash-ZCODE/pelican-bicycle-zcode/still_05s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/screenshots_still_05s.png"
+            }
+          ],
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-static-svg",
+              "label": "Pelican Bicycle Static (animado)",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/pelican-bicycle-static.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/pelican-bicycle-static.svg",
+              "sizeLabel": "14.5 KB"
+            },
+            {
+              "id": "pelican-bicycle-svg",
+              "label": "Pelican Bicycle (animado)",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/pelican-bicycle.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/pelican-bicycle.svg",
+              "sizeLabel": "21.3 KB"
+            }
+          ],
+          "notesArtifactPath": "artifacts/pelican-bicycle/glm-5-3-flash-zcode/NOTES.md",
+          "highlights": [
+            "Cinemática inversa de dos segmentos precomputada en el generador: 25 keyframes por pierna emitidos como <animate attributeName=\"d\">, con el tobillo acoplado al eje del pedal y la rodilla flexionando hacia delante",
+            "Transmisión mecánicamente coherente: ruedas, bielas y carretera comparten el ciclo maestro de 2 s (la velocidad de desfile del asfalto = circunferencia de la rueda), pedales contrarrotantes y cadena con dashoffset",
+            "Loop global exacto de 360 s: todas las duraciones (0.4–90 s) dividen 360, verificado byte a byte con setCurrentTime(0) ≡ setCurrentTime(360) en Chromium",
+            "Render MP4 determinista de 180 frames @ 30 fps guiado por el reloj SMIL (pauseAnimations + setCurrentTime), H.264 High yuv420p, cero errores de consola"
+          ],
+          "metrics": {
+            "mode": "ZCode Plugins",
+            "mp4Size": "589.8 KB",
+            "buildTime": "60 min",
+            "architecture": "SVG 960×600 + SMIL nativo (loop global de 360 s) emitido por generador Node con IK de 2 segmentos",
+            "plugins": "playwright-core + Chromium del sistema (verificación de render/animación y captura de frames)",
+            "staticSize": "14.5 KB (pelican-bicycle-static.svg)",
+            "animatedSize": "21.3 KB",
+            "videoExport": "Sí (MP4 960×600 · 30 fps · 6 s · 590 KB)",
+            "technique": "SMIL nativo + cinemática inversa precomputada (animate d)",
+            "variants": "4 archivos"
+          }
+        },
+        {
+          "modelId": "glm-5-3-zcode",
+          "label": "GLM-5.3-ZCODE",
+          "mode": "zcode-plugins",
+          "pluginsUsed": [
+            "design"
+          ],
+          "subtitle": "SVG costero autocontenido con SMIL nativo: IK de 2 eslabones precomputada para que las patas sigan los pedales, pedales contrarrotantes y paralaje de camino a 4 planos",
+          "repoPath": "ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode",
+          "buildTime": "35 min",
+          "deliverableSize": "424.7 KB MP4 · 2 SVG · 11 img",
+          "architecture": "SVG + SMIL nativo (generador Python paramétrico con IK precomputada)",
+          "videoSrc": "artifacts/pelican-bicycle/glm-5-3-zcode/pelican-bicycle.mp4",
+          "extraVideos": [],
+          "screenshots": [
+            {
+              "id": "crop-drivetrain-png",
+              "label": "Crop Drivetrain",
+              "caption": "Crop Drivetrain (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/crop-drivetrain.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_crop-drivetrain.png"
+            },
+            {
+              "id": "crop-head-png",
+              "label": "Crop Head",
+              "caption": "Crop Head (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/crop-head.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_crop-head.png"
+            },
+            {
+              "id": "frame-t0-05-png",
+              "label": "Frame T0 05",
+              "caption": "Frame T0 05 (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/frame-t0_05.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_frame-t0_05.png"
+            },
+            {
+              "id": "frame-t0-6-png",
+              "label": "Frame T0 6",
+              "caption": "Frame T0 6 (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/frame-t0_6.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_frame-t0_6.png"
+            },
+            {
+              "id": "frame-t1-15-png",
+              "label": "Frame T1 15",
+              "caption": "Frame T1 15 (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/frame-t1_15.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_frame-t1_15.png"
+            },
+            {
+              "id": "frame-t1-7-png",
+              "label": "Frame T1 7",
+              "caption": "Frame T1 7 (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/frame-t1_7.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_frame-t1_7.png"
+            },
+            {
+              "id": "frame-t2-15-png",
+              "label": "Frame T2 15",
+              "caption": "Frame T2 15 (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/frame-t2_15.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_frame-t2_15.png"
+            },
+            {
+              "id": "pedal-t1-15-png",
+              "label": "Pedal T1 15",
+              "caption": "Pedal T1 15 (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/pedal-t1_15.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_pedal-t1_15.png"
+            },
+            {
+              "id": "static-png",
+              "label": "Static",
+              "caption": "Static (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/static.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_static.png"
+            },
+            {
+              "id": "wheel-t0-05-png",
+              "label": "Wheel T0 05",
+              "caption": "Wheel T0 05 (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/wheel-t0_05.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_wheel-t0_05.png"
+            },
+            {
+              "id": "wheel-t0-35-png",
+              "label": "Wheel T0 35",
+              "caption": "Wheel T0 35 (ZAI/GLM-5.3-ZCODE/pelican-bicycle-zcode/wheel-t0_35.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/screenshots_wheel-t0_35.png"
+            }
+          ],
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-static-svg",
+              "label": "Pelican Bicycle Static",
+              "kind": "static-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/pelican-bicycle-static.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3-zcode/pelican-bicycle-static.svg",
+              "sizeLabel": "18.2 KB"
+            },
+            {
+              "id": "pelican-bicycle-svg",
+              "label": "Pelican Bicycle (animado)",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-3-zcode/pelican-bicycle.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-3-zcode/pelican-bicycle.svg",
+              "sizeLabel": "24.5 KB"
+            }
+          ],
+          "notesArtifactPath": "artifacts/pelican-bicycle/glm-5-3-zcode/NOTES.md",
+          "highlights": [
+            "Cinemática inversa de 2 eslabones resuelta en Python (ley de cosenos, 24 muestras/ciclo) y volcada a animateTransform jerárquico cadera→rodilla→tobillo: los pies siguen el pedal exactamente, con tobillo articulado ±5° y fase +180° en la pata lejana",
+            "Transmisión coherente: plato 17/piñón 9 hace girar la rueda 1,89× por vuelta de biela y la velocidad de suelo derivada (421 px/s) alimenta las marcas viales con paralaje en 4 planos; cadena dibujada con tangentes exteriores reales y guiones animados a la velocidad lineal del plato",
+            "Pedales que contrarrotan para permanecer horizontales, bufanda con morph de path en 3 keyframes, balanceo del torso a 2× por palada y cabeceo compensado del head",
+            "Patrón SMIL robusto documentado: cada rotación en un <g> hijo sin transform estático para que additive=replace no pise los translate de las articulaciones (bug encontrado por muestreo de píxeles y corregido)"
+          ],
+          "metrics": {
+            "mode": "ZCode Plugins",
+            "mp4Size": "424.7 KB",
+            "buildTime": "35 min",
+            "architecture": "SVG + SMIL nativo (generador Python paramétrico con IK precomputada)",
+            "plugins": "design",
+            "staticSize": "18.2 KB",
+            "animatedSize": "24.5 KB",
+            "videoExport": "Sí (MP4 H.264, 960×600, 30 fps, 4,4 s, 425 KB)",
+            "technique": "SMIL nativo",
+            "variants": "3 archivos (SVG animado + SVG estático + MP4)"
+          }
+        },
+        {
+          "modelId": "glm-5-4",
+          "label": "GLM-5.4",
+          "mode": "base",
+          "pluginsUsed": [],
+          "subtitle": "2 SVG",
+          "repoPath": "ZAI/GLM-5.4/pelican5.4",
+          "deliverableSize": "2 SVG",
+          "extraVideos": [],
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-v2-animated-svg",
+              "label": "Pelican Bicycle V2 Animated (animado)",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2-animated.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2-animated.svg",
+              "sizeLabel": "25.5 KB"
+            },
+            {
+              "id": "pelican-bicycle-v2-svg",
+              "label": "Pelican Bicycle V2",
+              "kind": "static-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-4/pelican-bicycle-v2.svg",
+              "sizeLabel": "9.3 KB"
+            }
+          ],
+          "highlights": [
+            "Entrega detectada automáticamente en ZAI/GLM-5.4/pelican5.4"
+          ],
+          "metrics": {
+            "mode": "Base (sin plugins)"
+          }
+        },
+        {
+          "modelId": "glm-5-4-zcode",
+          "label": "GLM-5.4-ZCODE",
+          "mode": "zcode-plugins",
+          "pluginsUsed": [
+            "design",
+            "vectorcraft"
+          ],
+          "subtitle": "Pelícano blanco pedaleando por un paseo marítimo al atardecer: SVG con SMIL nativo generado por script, cinemática inversa de 144 muestras por pedalada, pies anclados a los pedales y transmisión coherente (plato 22 / piñón 15).",
+          "repoPath": "ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode",
+          "buildTime": "58 min",
+          "deliverableSize": "2 SVG · 12 img",
+          "architecture": "generate-pelican.mjs (geometría de cuadro + IK de dos segmentos + escena) → pelican-bicycle.svg (SMIL nativo, sin script de animación) + pelican-bicycle-static.svg",
+          "extraVideos": [],
+          "screenshots": [
+            {
+              "id": "frame-t0-00s-png",
+              "label": "Frame T0.00s",
+              "caption": "Frame T0.00s (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/frame_t0.00s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_frame_t0.00s.png"
+            },
+            {
+              "id": "frame-t0-25s-png",
+              "label": "Frame T0.25s",
+              "caption": "Frame T0.25s (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/frame_t0.25s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_frame_t0.25s.png"
+            },
+            {
+              "id": "frame-t0-50s-png",
+              "label": "Frame T0.50s",
+              "caption": "Frame T0.50s (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/frame_t0.50s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_frame_t0.50s.png"
+            },
+            {
+              "id": "frame-t0-75s-png",
+              "label": "Frame T0.75s",
+              "caption": "Frame T0.75s (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/frame_t0.75s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_frame_t0.75s.png"
+            },
+            {
+              "id": "frame-t1-00s-png",
+              "label": "Frame T1.00s",
+              "caption": "Frame T1.00s (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/frame_t1.00s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_frame_t1.00s.png"
+            },
+            {
+              "id": "frame-t1-25s-png",
+              "label": "Frame T1.25s",
+              "caption": "Frame T1.25s (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/frame_t1.25s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_frame_t1.25s.png"
+            },
+            {
+              "id": "frame-t1-50s-png",
+              "label": "Frame T1.50s",
+              "caption": "Frame T1.50s (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/frame_t1.50s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_frame_t1.50s.png"
+            },
+            {
+              "id": "frame-t1-75s-png",
+              "label": "Frame T1.75s",
+              "caption": "Frame T1.75s (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/frame_t1.75s.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_frame_t1.75s.png"
+            },
+            {
+              "id": "live-a-png",
+              "label": "Live A",
+              "caption": "Live A (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/live_a.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_live_a.png"
+            },
+            {
+              "id": "live-b-png",
+              "label": "Live B",
+              "caption": "Live B (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/live_b.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_live_b.png"
+            },
+            {
+              "id": "live-diff-png",
+              "label": "Live Diff",
+              "caption": "Live Diff (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/live_diff.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_live_diff.png"
+            },
+            {
+              "id": "static-frame-png",
+              "label": "Static Frame",
+              "caption": "Static Frame (ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/static_frame.png)",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/screenshots_static_frame.png"
+            }
+          ],
+          "svgVariants": [
+            {
+              "id": "pelican-bicycle-static-svg",
+              "label": "Pelican Bicycle Static",
+              "kind": "static-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/pelican-bicycle-static.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-4-zcode/pelican-bicycle-static.svg",
+              "sizeLabel": "22.9 KB"
+            },
+            {
+              "id": "pelican-bicycle-svg",
+              "label": "Pelican Bicycle (animado)",
+              "kind": "animated-svg",
+              "src": "artifacts/pelican-bicycle/glm-5-4-zcode/pelican-bicycle.svg",
+              "sourceCodePath": "artifacts/pelican-bicycle/glm-5-4-zcode/pelican-bicycle.svg",
+              "sizeLabel": "36.1 KB"
+            }
+          ],
+          "codeFiles": [
+            {
+              "label": "generate-pelican.mjs",
+              "repoPath": "ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/generate-pelican.mjs",
+              "artifactPath": "artifacts/pelican-bicycle/glm-5-4-zcode/code_generate-pelican.mjs",
+              "language": "javascript",
+              "description": "Generador: geometría del cuadro, cinemática inversa de las patas, escena y emisión SMIL"
+            },
+            {
+              "label": "scripts/verify.mjs",
+              "repoPath": "ZAI/GLM-5.4-ZCODE/pelican-bicycle-zcode/scripts/verify.mjs",
+              "artifactPath": "artifacts/pelican-bicycle/glm-5-4-zcode/code_scripts__verify.mjs",
+              "language": "javascript",
+              "description": "Verificación en Chromium real vía CDP: parseo, consola, movimiento, mecánica, <img>, reduced-motion, equivalencia estática"
+            }
+          ],
+          "notesArtifactPath": "artifacts/pelican-bicycle/glm-5-4-zcode/NOTES.md",
+          "highlights": [
+            "Patas resueltas con cinemática inversa de dos segmentos (muslo/espinilla de 126 u) muestreada en 144 keyframes por pedalada y emitida como <animateTransform type=\"rotate\">; el verificador mide en Chromium un error máximo espinilla→tobillo de 0,24 u en 121 instantes.",
+            "Pies y pedales cuelgan de la biela mediante un grupo contra-rotado (animateTransform aditivo), así la plataforma queda siempre nivelada y el contacto pie-pedal es exacto por construcción; bielas opuestas 180° con error < 1e-5 u.",
+            "Transmisión coherente: la cadena es un recorrido cerrado de rectas tangentes exteriores entre plato (r = 22) y piñón (r = 15) cuyo stroke-dashoffset avanza 138,4 u por pedalada (2π·22); ruedas a 22/15 vueltas por pedalada y asfalto desplazándose a 2πR/T_rueda con paralaje por profundidad.",
+            "56 animaciones SMIL (38 animateTransform, 17 animate, 1 animateMotion) sin script de animación: funciona abierto directamente y también dentro de <img>; la variante estática es píxel a píxel el fotograma t = 0, y un script en línea detiene el SMIL con prefers-reduced-motion."
+          ],
+          "metrics": {
+            "mode": "ZCode Plugins",
+            "buildTime": "58 min",
+            "architecture": "generate-pelican.mjs (geometría de cuadro + IK de dos segmentos + escena) → pelican-bicycle.svg (SMIL nativo, sin script de animación) + pelican-bicycle-static.svg",
+            "plugins": "design, vectorcraft",
+            "staticSize": "22.9 KB",
+            "animatedSize": "36.1 KB",
+            "videoExport": "No (SVG puro)",
+            "technique": "SMIL nativo (56 animaciones; script en línea solo para prefers-reduced-motion)",
+            "variants": "3 archivos (SVG animado, SVG estático, generador)"
           }
         }
       ]

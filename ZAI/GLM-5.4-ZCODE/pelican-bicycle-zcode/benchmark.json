@@ -1,0 +1,51 @@
+{
+  "benchmarkId": "pelican-bicycle",
+  "title": "Pelícano en bicicleta — SVG y animación",
+  "shortTitle": "Pelícano en bicicleta",
+  "category": "svg-animation",
+  "categoryLabel": "SVG / Animación",
+  "viewerKind": "svg-compare",
+  "harness": "ZCode · Plugins activos",
+  "summary": "El clásico benchmark visual de razonamiento espacial y dibujo vectorial: un pelícano montando en bicicleta en un SVG animado. Se comparan lado a lado las entregas de cada modelo, en modo base y con plugins de ZCode.",
+  "evaluationFocus": [
+    "Anatomía y coherencia mecánica (contacto de patas con pedales, alineación de cuadro, manillar y ruedas)",
+    "Calidad de composición, paleta y limpieza del trazado SVG",
+    "Fluidez de la animación (SMIL nativo frente a cinemática inversa precomputada y render MP4)"
+  ],
+  "subtitle": "Pelícano blanco pedaleando por un paseo marítimo al atardecer: SVG con SMIL nativo generado por script, cinemática inversa de 144 muestras por pedalada, pies anclados a los pedales y transmisión coherente (plato 22 / piñón 15).",
+  "buildTime": "58 min",
+  "architecture": "generate-pelican.mjs (geometría de cuadro + IK de dos segmentos + escena) → pelican-bicycle.svg (SMIL nativo, sin script de animación) + pelican-bicycle-static.svg",
+  "pluginsUsed": [
+    "design",
+    "vectorcraft"
+  ],
+  "prompt": "create an animated svg of a pelican riding a bicycle\n\n## ZCode plugins\nThis workspace has ZCode's official plugins enabled (design, browser-use, blender, godot, unity, unreal-engine, vectorcraft, photocraft, image-generation, image-search, video-generation, hyper3d-3d, soundcraft, pdfcraft, deckcraft, designcraft, wordcraft, gridcraft, cadcraft, excalidraw).\n- Use whichever ones genuinely raise quality or verification for this task: `vectorcraft` to inspect or refine the vector drawing, `browser-use` or playwright-core with real Chromium to open the SVG and check that it renders and animates, and the `design` skill for composition, palette and line quality.\n- The brief asks for an SVG, so it has to be drawn in code: the generative plugins (image-generation, video-generation, hyper3d-3d) are not a shortcut around that and are not needed here.\n- Before invoking any credit-consuming generation plugin (image-generation, video-generation, hyper3d-3d), check whether the task actually needs it and keep usage disciplined.\n- Record every plugin you actually used in benchmark.json (pluginsUsed).\n\n## Delivery\nWork only inside `pelican-bicycle-zcode/` (create it) inside the current model workspace, apart from tool installs and caches.\n- `pelican-bicycle.svg`: the animated SVG, a single self-contained file. No external files, fonts or network resources, and it must animate when opened directly in a browser. Any animation technique is allowed (SMIL, CSS, an inline script): whichever you choose, say so in NOTES.md and benchmark.json.\n- Extra variants are optional: a static version, an MP4 or GIF export, a generator script. Add them only if they add something, keep them in the folder root with clear names, and list them in benchmark.json.\n- `NOTES.md`: what you built, the animation technique, the verification you ran, total active build time, and the ZCode plugins you actually used.\nWork through the task to the finished result in this turn. Don't stop to ask questions; make your own calls and note them in NOTES.md. Look at your own render again and again while you build and critique it harshly against the brief: does it read as a pelican, is it convincingly on the bicycle, do the wheels turn and do the feet follow the pedals? Verify the file in real Chromium: it parses without errors, it animates (compare frames captured at two different moments) and there are zero console errors. Keep loose PNGs out of the folder root (verification captures go in screenshots/). node_modules/, .cache/ and preview/ are ignored by the site.\n\n## ZCode Model Lab auto-ingestion\nThe site picks up `pelican-bicycle-zcode/` automatically and matches this run to the existing benchmark by the `benchmarkId` below, not by folder name. Also write these two files:\n- PROMPT.md: this exact prompt, verbatim.\n- benchmark.json: this schema filled with real values (the size cells must reflect what your files actually weigh):\n\n{\n  \"benchmarkId\": \"pelican-bicycle\",\n  \"title\": \"Pelícano en bicicleta — SVG y animación\",\n  \"shortTitle\": \"Pelícano en bicicleta\",\n  \"category\": \"svg-animation\",\n  \"categoryLabel\": \"SVG / Animación\",\n  \"viewerKind\": \"svg-compare\",\n  \"harness\": \"ZCode · Plugins activos\",\n  \"summary\": \"El clásico benchmark visual de razonamiento espacial y dibujo vectorial: un pelícano montando en bicicleta en un SVG animado. Se comparan lado a lado las entregas de cada modelo, en modo base y con plugins de ZCode.\",\n  \"evaluationFocus\": [\n    \"Anatomía y coherencia mecánica (contacto de patas con pedales, alineación de cuadro, manillar y ruedas)\",\n    \"Calidad de composición, paleta y limpieza del trazado SVG\",\n    \"Fluidez de la animación (SMIL nativo frente a cinemática inversa precomputada y render MP4)\"\n  ],\n  \"subtitle\": \"<1 line: what this run built>\",\n  \"buildTime\": \"<real active build time, e.g. 25 min>\",\n  \"architecture\": \"<e.g. SVG + SMIL nativo>\",\n  \"pluginsUsed\": [\n    \"<plugins actually used>\"\n  ],\n  \"prompt\": \"<exact prompt text>\",\n  \"highlights\": [\n    \"<3–4 concrete technical highlights>\"\n  ],\n  \"metrics\": {\n    \"buildTime\": \"<same real time>\",\n    \"staticSize\": \"<size of the static SVG, or \\\"—\\\" if you did not deliver one>\",\n    \"animatedSize\": \"<size of pelican-bicycle.svg>\",\n    \"videoExport\": \"<e.g. Sí (MP4) | No (SVG puro)>\",\n    \"technique\": \"<e.g. SMIL nativo | CSS | script>\",\n    \"variants\": \"<N archivos>\"\n  }\n}\n\nIn your final reply, provide the absolute paths to the deliverables, the size of each file, the animation technique, whether it rendered and animated in Chromium, and a 3–5 line summary.",
+  "highlights": [
+    "Patas resueltas con cinemática inversa de dos segmentos (muslo/espinilla de 126 u) muestreada en 144 keyframes por pedalada y emitida como <animateTransform type=\"rotate\">; el verificador mide en Chromium un error máximo espinilla→tobillo de 0,24 u en 121 instantes.",
+    "Pies y pedales cuelgan de la biela mediante un grupo contra-rotado (animateTransform aditivo), así la plataforma queda siempre nivelada y el contacto pie-pedal es exacto por construcción; bielas opuestas 180° con error < 1e-5 u.",
+    "Transmisión coherente: la cadena es un recorrido cerrado de rectas tangentes exteriores entre plato (r = 22) y piñón (r = 15) cuyo stroke-dashoffset avanza 138,4 u por pedalada (2π·22); ruedas a 22/15 vueltas por pedalada y asfalto desplazándose a 2πR/T_rueda con paralaje por profundidad.",
+    "56 animaciones SMIL (38 animateTransform, 17 animate, 1 animateMotion) sin script de animación: funciona abierto directamente y también dentro de <img>; la variante estática es píxel a píxel el fotograma t = 0, y un script en línea detiene el SMIL con prefers-reduced-motion."
+  ],
+  "metrics": {
+    "buildTime": "58 min",
+    "staticSize": "22.9 KB",
+    "animatedSize": "36.1 KB",
+    "videoExport": "No (SVG puro)",
+    "technique": "SMIL nativo (56 animaciones; script en línea solo para prefers-reduced-motion)",
+    "variants": "3 archivos (SVG animado, SVG estático, generador)"
+  },
+  "codeFiles": [
+    {
+      "path": "generate-pelican.mjs",
+      "label": "generate-pelican.mjs",
+      "language": "javascript",
+      "description": "Generador: geometría del cuadro, cinemática inversa de las patas, escena y emisión SMIL"
+    },
+    {
+      "path": "scripts/verify.mjs",
+      "label": "scripts/verify.mjs",
+      "language": "javascript",
+      "description": "Verificación en Chromium real vía CDP: parseo, consola, movimiento, mecánica, <img>, reduced-motion, equivalencia estática"
+    }
+  ]
+}
