@@ -95,6 +95,10 @@ El comando (`.agents/commands/test/run.md`) lanza en paralelo una sesión de ZCo
 
 Para comparar contra el modo Base con el mismo brief: copia el `PROMPT.md`, elimina el bloque `## ZCode plugins`, cambia la carpeta a `<nombre><versión>/` (p. ej. `disneyworld5.4/`, como en `newyork5.4`) y conserva el bloque de auto-ingesta con `"harness": "ZCode · Modo base"` y `"pluginsUsed": []`. Sin `benchmark.json` la entrega no se agruparía: el emparejamiento por nombre de carpeta solo cubre `newyork*` y `pelican*`.
 
+### Variante para GLM-5.3-Flash-chatzai (chat de Z.ai)
+
+[`new-york/PROMPT-chatzai.md`](new-york/PROMPT-chatzai.md) adapta `new-york` al chat de Z.ai: mismo brief palabra por palabra, pero el bloque de entorno es `GLM-5.3-Flash-chatzai skills` en lugar de `ZCode plugins`, con las skills integradas de chatzai (`agent-browser`, `fullstack-dev`, `charts`, `image-generation`, `image-edit`, `image-search`, `video-understand`, `docx`, `pptx`, `pdf`, `xlsx`, `LLM`, `TTS`, `ASR`). `agent-browser` hace de `browser-use` (inspección de fotogramas y pruebas del modo vivo) y no hay skill `design` equivalente para la UI. La carpeta de entrega es `newyork-chatzai/` (después se copia a `ZAI/GLM-5.3-Flash-chatzai/newyork-chatzai/` para que el sitio la descubra), el bloque de ingesta pasa a titularse `Model Lab auto-ingestion`, y `benchmark.json` declara `"harness": "GLM-5.3-Flash-chatzai · Skills activas"` con las skills realmente usadas en `pluginsUsed`. El `benchmarkId` sigue siendo `newyork-voxel`, así que la corrida se agrupa con las demás en la misma comparativa. Para otro modelo vía chatzai, copia el archivo y ajusta el nombre del modelo en el encabezado del bloque de entorno y en `harness`.
+
 ## Qué añade la metodología (y qué no toca)
 
 El brief creativo no se edita: **solo cambian las líneas de entrega, verificación y respuesta final**, y se añaden los dos bloques `ZCode plugins` y `ZCode Model Lab auto-ingestion`. Las normalizaciones aplicadas a todos los prompts con vídeo o HTML:
